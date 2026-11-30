@@ -22,15 +22,15 @@ export function AuthProvider({ children }) {
       .catch(() => {
         if (!active) return
         setStatus('anonymous')
-        setSessionError('Could not connect to the authentication service. Check that the backend is running, then try again.')
+        setSessionError('We couldn’t connect right now. Please check your connection and try again.')
       })
     return () => {
       active = false
     }
   }, [applySession])
 
-  const login = useCallback(async (credentials, adminOnly = false) => {
-    const session = await loginRequest(credentials, adminOnly)
+  const login = useCallback(async (credentials) => {
+    const session = await loginRequest(credentials)
     applySession(session)
     return session
   }, [applySession])

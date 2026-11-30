@@ -129,10 +129,7 @@ function AuthActions({ backgroundLocation }) {
           <button type="button" className="auth-nav-logout" onClick={handleLogout}>Sign out</button>
         </>
       ) : (
-        <>
-          <Link className="auth-nav-login" to="/login" state={{ backgroundLocation }}>Sign in</Link>
-          <Link className="auth-nav-register" to="/register" state={{ backgroundLocation }}>Register</Link>
-        </>
+        <Link className="auth-nav-register" to="/login" state={{ backgroundLocation }}>Sign in or Join</Link>
       )}
       {logoutError && <span className="auth-nav-error" role="status">{logoutError}</span>}
       {photoError && photoError.userId === user?.id && <span className="auth-nav-error" role="status">{photoError.message}</span>}

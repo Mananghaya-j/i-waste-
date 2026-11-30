@@ -193,7 +193,7 @@ function AdminPortal() {
   }, [refresh, visibleSection])
 
   if (status === 'loading') return <main className="admin-loading">Checking administrator session…</main>
-  if (!user) return <Navigate to="/admin/login" replace state={{ from: location }} />
+  if (!user) return <Navigate to="/login" replace state={{ from: location }} />
   if (!['ADMIN', 'SUPER_ADMIN'].includes(user.role)) return <Navigate to="/" replace />
   if (user.role === 'ADMIN' && location.pathname.startsWith('/super-admin')) return <Navigate to="/admin" replace />
   if (superAdmin && location.pathname === '/admin') return <Navigate to="/super-admin" replace />

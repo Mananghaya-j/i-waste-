@@ -66,6 +66,7 @@
   border-color: #b7ee85;
   color: #063b27;
   background: #b7ee85;
+  font-size: 12px;
 }
 
 .auth-nav-login:hover,
@@ -122,6 +123,8 @@
     padding-inline: 8px;
     font-size: 9px;
   }
+
+  .auth-nav-register { font-size: 11px; }
 }
 
 @media (max-width: 760px) {
@@ -161,6 +164,8 @@
     padding-inline: 7px;
     font-size: 8px;
   }
+
+  .auth-nav-register { font-size: 10px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

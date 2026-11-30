@@ -5,7 +5,7 @@ import ServicesPage from '../pages/ServicesPage.jsx'
 import RecyclablesPage from '../pages/RecyclablesPage.jsx'
 import TrackingPage from '../pages/TrackingPage.jsx'
 import { AuthProvider } from '../context/AuthContext.jsx'
-import { AdminLoginPage, LoginPage, RegisterPage } from '../pages/AuthPages.jsx'
+import { LoginPage, RegisterPage } from '../pages/AuthPages.jsx'
 import AdminPortal from '../pages/AdminPortal.jsx'
 import RequestTrackingPage from '../pages/RequestTrackingPage.jsx'
 import EnvironmentalReportsPage from '../pages/EnvironmentalReportsPage.jsx'
@@ -61,7 +61,7 @@ function AppRoutes() {
         <Routes location={location}>
           <Route path="/login" element={<LoginPage modal />} />
           <Route path="/register" element={<RegisterPage modal />} />
-          <Route path="/admin/login" element={<AdminLoginPage modal />} />
+          <Route path="/admin/login" element={<LoginPage modal />} />
           <Route path="/profile" element={<ProfilePage modal />} />
         </Routes>
       )}

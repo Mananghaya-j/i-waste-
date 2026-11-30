@@ -33,15 +33,15 @@ async function request(path, { method = 'POST', body, authenticated = false, res
     ? responseType === 'blob' ? await response.blob() : await response.json().catch(() => null)
     : await response.json().catch(() => null)
   if (!response.ok) {
-    const error = new Error(responseBody?.error?.message || 'The server could not complete the request.')
+    const error = new Error(responseBody?.error?.message || 'We couldn’t complete that request. Please try again.')
     error.status = response.status
     throw error
   }
   return responseBody
 }
 
-export async function loginRequest(credentials, adminOnly = false) {
-  const session = await request(adminOnly ? '/auth/admin/login' : '/auth/login', { body: credentials })
+export async function loginRequest(credentials) {
+  const session = await request('/auth/login', { body: credentials })
   setAccessToken(session.accessToken)
   return session
 }

@@ -12,8 +12,8 @@ Trip location is derived exclusively from an administrator's trip ticket/checkpo
 
 - `POST /auth/register` — create a resident; requires full name, email, and a 12+ character password. Email verification is currently optional and is not required for sign-in.
 - `POST /auth/guest` — describes guest-accessible public features; does not issue credentials.
-- `POST /auth/login` — resident or administrator email/password login; returns a short-lived access JWT and sets an HttpOnly refresh cookie.
-- `POST /auth/admin/login` — admin-only login endpoint for the single `/admin/login` page; successful roles redirect to `/admin` or `/super-admin`.
+- `POST /auth/login` — shared resident and administrator email/password login; returns a short-lived access JWT and sets an HttpOnly refresh cookie. The frontend redirects to the appropriate portal based on account role.
+- `POST /auth/admin/login` — legacy admin-only endpoint retained for compatibility; the frontend uses the shared `/auth/login` endpoint.
 - `POST /auth/refresh` — rotates the refresh token cookie and returns a new access JWT.
 - `POST /auth/logout` — revokes the refresh token and clears its cookie.
 - `POST /auth/email/verify` — consumes a single-use, expiring email verification token.
