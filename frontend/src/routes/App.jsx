@@ -11,7 +11,10 @@ import RequestTrackingPage from '../pages/RequestTrackingPage.jsx'
 import EnvironmentalReportsPage from '../pages/EnvironmentalReportsPage.jsx'
 import CommunityPage from '../pages/CommunityPage.jsx'
 import ProfilePage from '../pages/ProfilePage.jsx'
+import ServicesHubPage from '../pages/ServicesHubPage.jsx'
+import PasswordChangePage from '../pages/PasswordChangePage.jsx'
 import { useAuth } from '../hooks/useAuth.js'
+import InstallAppWidget from '../components/InstallAppWidget.jsx'
 import '../styles/App.css'
 
 const MODAL_PATHS = new Set(['/login', '/register', '/admin/login', '/profile'])
@@ -34,6 +37,9 @@ function ResidentAccess({ children }) {
 function AppRoutes() {
   const location = useLocation()
   const { user } = useAuth()
+  if (user?.passwordChangeRequired && location.pathname !== '/password-change') {
+    return <Navigate to="/password-change" replace />
+  }
   const isModalPath = MODAL_PATHS.has(location.pathname)
   const backgroundLocation = location.state?.backgroundLocation
   const fallbackBackground = { pathname: roleHome(user?.role) }
@@ -46,11 +52,13 @@ function AppRoutes() {
         <Route path="/tracking" element={<ResidentAccess><TrackingPage /></ResidentAccess>} />
         <Route path="/request-tracking" element={<ResidentAccess><RequestTrackingPage /></ResidentAccess>} />
         <Route path="/pickup" element={<ResidentAccess><PickupPage /></ResidentAccess>} />
+        <Route path="/services" element={<ResidentAccess><ServicesHubPage /></ResidentAccess>} />
         <Route path="/tree-waterways" element={<ResidentAccess><ServicesPage /></ResidentAccess>} />
         <Route path="/recyclables" element={<ResidentAccess><RecyclablesPage /></ResidentAccess>} />
         <Route path="/community" element={<ResidentAccess><CommunityPage /></ResidentAccess>} />
         <Route path="/reports" element={<ResidentAccess><EnvironmentalReportsPage /></ResidentAccess>} />
         <Route path="/about" element={<ResidentAccess><Home /></ResidentAccess>} />
+        <Route path="/password-change" element={<PasswordChangePage />} />
         <Route path="/admin" element={<AdminPortal />} />
         <Route path="/admin/*" element={<AdminPortal />} />
         <Route path="/super-admin" element={<AdminPortal />} />
@@ -73,9 +81,22 @@ function App() {
   return (
     <BrowserRouter>
       <AuthProvider>
-        <AppRoutes />
+        <AppContent />
       </AuthProvider>
     </BrowserRouter>
+  )
+}
+
+function AppContent() {
+  const { user, status } = useAuth()
+  const location = useLocation()
+  const adminRoute = location.pathname.startsWith('/admin') || location.pathname.startsWith('/super-admin')
+  const modalRoute = MODAL_PATHS.has(location.pathname)
+  return (
+    <>
+      <AppRoutes />
+      {!adminRoute && !modalRoute && status !== 'loading' && !['ADMIN', 'SUPER_ADMIN'].includes(user?.role) && <InstallAppWidget />}
+    </>
   )
 }
 

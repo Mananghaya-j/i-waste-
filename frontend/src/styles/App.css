@@ -2041,6 +2041,15 @@
 
 .service-guidance-card { display: flex; align-items: flex-start; gap: 11px; margin: 0 0 14px; padding: 13px; border: 1px solid #d5ddb4; border-radius: 12px; color: #435834; background: #f8f8e9; }
 .guidance-mark { display: grid; flex: 0 0 25px; place-items: center; width: 25px; height: 25px; border-radius: 50%; color: #fff; background: #799449; font-size: 13px; font-weight: 700; }
+.app-modal--service-warning { width: min(94vw, 520px); }
+.service-warning-content { padding: 34px 28px 26px; }
+.service-warning-mark { display: grid; width: 34px; height: 34px; place-items: center; margin-bottom: 14px; border-radius: 50%; color: #7a5412; background: #fff0c8; font-size: 20px; font-weight: 800; }
+.service-warning-content .service-overline { margin: 0 0 6px; color: #9a6b1b; font-size: 9px; font-weight: 800; letter-spacing: .1em; }
+.service-warning-content h2 { margin: 0 38px 10px 0; color: #234b34; font-size: 20px; }
+.service-warning-content > p:last-of-type { margin: 0; color: #53685b; font-size: 13px; line-height: 1.6; }
+.service-warning-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 9px; margin-top: 22px; }
+.service-warning-actions .service-submit-button,
+.service-warning-actions .service-secondary-button { min-height: 40px; }
 .service-guidance-card h2 { margin: 1px 0 4px; color: #40572f; font-size: 11px; }
 .service-guidance-card p { color: #66734d; font-size: 9px; line-height: 1.55; }
 .service-type-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin-bottom: 12px; }

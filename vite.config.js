@@ -7,10 +7,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     server: {
-      host: '127.0.0.1',
-      hmr: {
-        host: '127.0.0.1',
-      },
+      host: '0.0.0.0',
       proxy: {
         '/api': {
           target: env.API_PROXY_TARGET || 'http://127.0.0.1:4000',

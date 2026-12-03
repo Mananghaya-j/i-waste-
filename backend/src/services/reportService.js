@@ -34,6 +34,59 @@ function monthBounds(month) {
   return { gte: start, lt: end }
 }
 
+export function analyticsRange(period, now = new Date()) {
+  const year = now.getUTCFullYear()
+  const month = now.getUTCMonth()
+  const today = Date.UTC(year, month, now.getUTCDate())
+  if (period === 'weekly') {
+    return {
+      unit: 'day',
+      from: new Date(today - 6 * 24 * 60 * 60 * 1000),
+      to: new Date(today + 24 * 60 * 60 * 1000),
+    }
+  }
+  if (period === 'monthly') {
+    return {
+      unit: 'month',
+      from: new Date(Date.UTC(year, month - 11, 1)),
+      to: new Date(Date.UTC(year, month + 1, 1)),
+    }
+  }
+  if (period === 'annually') {
+    return {
+      unit: 'year',
+      from: new Date(Date.UTC(year - 4, 0, 1)),
+      to: new Date(Date.UTC(year + 1, 0, 1)),
+    }
+  }
+  throw new TypeError('Unsupported analytics period.')
+}
+
+export async function requestAnalytics(period, now = new Date()) {
+  const range = analyticsRange(period, now)
+  const buckets = await prisma.$queryRaw`
+    SELECT
+      to_char(date_trunc(${range.unit}, created_at AT TIME ZONE 'UTC'), 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS date,
+      COUNT(*)::int AS requests
+    FROM (
+      SELECT created_at FROM pickup_requests
+      UNION ALL SELECT created_at FROM tree_requests
+      UNION ALL SELECT created_at FROM waterway_requests
+      UNION ALL SELECT created_at FROM environmental_reports
+      UNION ALL SELECT created_at FROM recyclables_requests
+    ) AS service_requests
+    WHERE created_at >= ${range.from} AND created_at < ${range.to}
+    GROUP BY 1
+    ORDER BY 1
+  `
+  return {
+    period,
+    from: range.from.toISOString(),
+    to: range.to.toISOString(),
+    buckets,
+  }
+}
+
 function kilograms(value) {
   return Number(value || 0)
 }

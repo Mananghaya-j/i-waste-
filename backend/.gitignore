@@ -2,3 +2,4 @@
 src/uploads/*
 !src/uploads/.gitkeep
 node_modules/
+                                                                        

@@ -2,18 +2,21 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import FleetManagement from '../components/FleetManagement.jsx'
 import RouteMap from '../components/RouteMap.jsx'
-import { authenticatedDownload, authenticatedRequest, authenticatedUpload, publicRequest } from '../services/authApi.js'
+import { authenticatedDownload, authenticatedRequest, authenticatedUpload, publicAssetUrl, publicRequest } from '../services/authApi.js'
 import { useAuth } from '../hooks/useAuth.js'
+import ModalDialog from '../components/ModalDialog.jsx'
 import { paginatedData } from '../utils/apiResponse.js'
 import '../styles/admin.css'
 
 const requestCollections = [
+  ['all', 'Show all service requests'],
   ['pickup-requests', 'Pickup requests'],
   ['tree-requests', 'Tree requests'],
   ['waterway-requests', 'Waterway requests'],
   ['environmental-reports', 'Environmental reports'],
   ['recyclables-requests', 'Recyclables'],
 ]
+const serviceRequestCollections = requestCollections.filter(([value]) => value !== 'all')
 
 const requestStatuses = ['SUBMITTED', 'UNDER_REVIEW', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED']
 const operationSources = [
@@ -23,63 +26,141 @@ const operationSources = [
   { path: '/pickup-requests', key: 'pickup', label: 'Pickup requests' },
   { path: '/recyclables-requests', key: 'recyclables', label: 'Recyclables requests' },
 ]
+const adminNavGroups = [
+  ['WORK', ['dashboard', 'requests', 'schedule']],
+  ['OPERATIONS', ['fleet', 'map']],
+  ['COMMUNITY', ['announcements', 'personnel']],
+  ['REPORTING', ['reports', 'analytics', 'junkshop']],
+  ['ADMINISTRATION', ['users']],
+]
 const operationalSections = new Set(['dashboard', 'schedule', 'fleet', 'map'])
 const currentMonth = () => {
   const date = new Date()
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
 }
 
-function RequestTable({ requests, collection, onUpdate, canUpdateStatus, investigators, trucks }) {
+function RequestTable({ requests, collection, onUpdate, canUpdateStatus, investigators, trucks, personnel, error, saving }) {
+  const [selectedRequest, setSelectedRequest] = useState(null)
+
+  async function saveRequest(event) {
+    const requestCollection = selectedRequest.requestCollection || collection
+    const saved = await onUpdate(event, requestCollection, selectedRequest)
+    if (saved) setSelectedRequest(null)
+  }
+
+  const selectedCollection = selectedRequest?.requestCollection || collection
+  const serviceLabel = (requestCollection) =>
+    requestCollections.find(([value]) => value === requestCollection)?.[1] || 'Service request'
+
   return (
-    <div className="admin-table-wrap">
-      <table className="admin-table">
-        <thead><tr><th>Reference</th><th>Request</th><th>Submitted</th><th>Update status</th></tr></thead>
-        <tbody>
-          {requests.map((request) => (
-            <tr key={request.id}>
-              <td><strong>{request.referenceNo}</strong><small>{request.anonymous ? 'Anonymous' : request.fullName || 'Name not provided'}</small></td>
-              <td>{request.location || request.pickupAddress || request.address || request.materialType || request.category || request.type || 'Service request'}<small>{request.contactNumber || request.email || ''}</small></td>
-              <td>{new Date(request.createdAt).toLocaleString()}</td>
-              <td>
-                {canUpdateStatus
-                  ? <form className="admin-status-form" onSubmit={(event) => onUpdate(event, collection, request)}>
-                      <select name="status" defaultValue={request.status} aria-label={`Status for ${request.referenceNo}`}>
-                        {requestStatuses.map((status) => <option key={status} value={status}>{status.replaceAll('_', ' ')}</option>)}
-                      </select>
-                      {collection === 'environmental-reports' && (
-                        <select name="assignedInvestigatorId" defaultValue={request.assignedInvestigatorId || ''} aria-label={`Investigator for ${request.referenceNo}`}>
-                          <option value="">Unassigned</option>
-                          {investigators.map((investigator) => <option key={investigator.id} value={investigator.id}>{investigator.fullName}</option>)}
-                        </select>
-                      )}
-                      {['pickup-requests', 'recyclables-requests'].includes(collection) && (
-                        <select name="assignedTruckId" defaultValue={request.assignedTruckId || ''} aria-label={`Truck for ${request.referenceNo}`}>
-                          <option value="">No truck assigned</option>
-                          {trucks.map((truck) => <option key={truck.id} value={truck.id}>{truck.truckId} · {truck.plateNumber}</option>)}
-                        </select>
-                      )}
-                      {collection === 'pickup-requests' && request.status !== 'COMPLETED' && (
-                        <>
-                          <input name="measuredWasteKg" type="number" min="0" max="100000" step="0.01" placeholder="Total collected kg" aria-label="Measured total waste kg" />
-                          <input name="measuredRecyclablesKg" type="number" min="0" max="100000" step="0.01" placeholder="Recyclables kg (0 if none)" aria-label="Measured recyclables kg" />
-                          <input name="measuredCompostKg" type="number" min="0" max="100000" step="0.01" placeholder="Compost kg (0 if none)" aria-label="Measured compost kg" />
-                        </>
-                      )}
-                      {collection === 'recyclables-requests' && request.status !== 'COMPLETED' && (
-                        <input name="actualCollectedKg" type="number" min="0" max="100000" step="0.01" placeholder="Actual collected kg" aria-label="Actual recyclable weight kg" />
-                      )}
-                      <input name={collection === 'environmental-reports' ? 'investigationNotes' : 'adminNotes'} placeholder="Internal note (optional)" maxLength={1500} />
-                      <input name="proofOfCompletion" type="file" accept=".jpg,.jpeg,.png,.webp" aria-label="Proof of completion, if required" />
-                      <button className="admin-button admin-button--small" type="submit">Save</button>
-                    </form>
-                  : request.status.replaceAll('_', ' ')}
-              </td>
-            </tr>
-          ))}
-          {!requests.length && <tr><td colSpan="4">No requests found.</td></tr>}
-        </tbody>
-      </table>
-    </div>
+    <>
+      <div className="admin-table-wrap">
+        <table className="admin-table admin-request-table">
+          <thead><tr><th>Reference</th><th>Service</th><th>Request</th><th>Submitted</th><th>Status</th><th>Action</th></tr></thead>
+          <tbody>
+            {requests.map((request) => {
+              const requestCollection = request.requestCollection || collection
+              return (
+                <tr key={`${requestCollection}-${request.id}`}>
+                  <td>
+                    <button className="admin-request-reference" type="button" onClick={() => setSelectedRequest(request)}>
+                      {request.referenceNo}
+                    </button>
+                    <small>{request.anonymous ? 'Anonymous' : request.fullName || 'Name not provided'}</small>
+                  </td>
+                  <td>{serviceLabel(requestCollection)}</td>
+                  <td>{request.location || request.pickupAddress || request.address || request.materialType || request.category || request.type || 'Service request'}<small>{request.contactNumber || request.email || ''}</small></td>
+                  <td>{new Date(request.createdAt).toLocaleString()}</td>
+                  <td><span className={`admin-status-badge admin-status-badge--${statusTone(request)}`}>{request.status.replaceAll('_', ' ')}</span></td>
+                  <td><button className="admin-button admin-button--small" type="button" onClick={() => setSelectedRequest(request)}>Manage</button></td>
+                </tr>
+              )
+            })}
+            {!requests.length && <tr><td colSpan="6">No requests found.</td></tr>}
+          </tbody>
+        </table>
+      </div>
+      {selectedRequest && (
+        <ModalDialog titleId="admin-request-dialog-title" onClose={() => setSelectedRequest(null)} className="app-modal--admin-request">
+          <div className="admin-request-dialog">
+            <p className="admin-request-dialog__overline">{serviceLabel(selectedCollection)}</p>
+            <h2 id="admin-request-dialog-title">Manage request</h2>
+            <p className="admin-request-dialog__reference">{selectedRequest.referenceNo}</p>
+            <dl className="admin-request-summary">
+              <div><dt>Submitted by</dt><dd>{selectedRequest.anonymous ? 'Anonymous' : selectedRequest.fullName || 'Name not provided'}</dd></div>
+              <div><dt>Contact</dt><dd>{selectedRequest.contactNumber || selectedRequest.email || 'Not provided'}</dd></div>
+              <div><dt>Location</dt><dd>{selectedRequest.location || selectedRequest.pickupAddress || selectedRequest.address || 'Not provided'}</dd></div>
+              <div><dt>Request details</dt><dd>{selectedRequest.hazardDescription || selectedRequest.description || selectedRequest.issueType || selectedRequest.materialType || selectedRequest.category || selectedRequest.type || 'No additional details'}</dd></div>
+              <div><dt>Submitted</dt><dd>{new Date(selectedRequest.createdAt).toLocaleString()}</dd></div>
+              <div><dt>Current status</dt><dd>{selectedRequest.status.replaceAll('_', ' ')}</dd></div>
+            </dl>
+            {canUpdateStatus ? (
+              <form className="admin-status-form admin-request-update-form" onSubmit={saveRequest}>
+                {error && <p className="admin-message admin-message--error" role="alert">{error}</p>}
+                <label className="admin-personnel-field">Update status
+                  <select name="status" defaultValue={selectedRequest.status}>
+                    {requestStatuses.map((status) => <option key={status} value={status}>{status.replaceAll('_', ' ')}</option>)}
+                  </select>
+                </label>
+                {selectedCollection === 'environmental-reports' && (
+                  <label className="admin-personnel-field">Assigned investigator
+                    <select name="assignedInvestigatorId" defaultValue={selectedRequest.assignedInvestigatorId || ''}>
+                      <option value="">Unassigned</option>
+                      {investigators.map((investigator) => <option key={investigator.id} value={investigator.id}>{investigator.fullName}</option>)}
+                    </select>
+                  </label>
+                )}
+                <label className="admin-personnel-field admin-request-personnel">Assigned personnel
+                  <select
+                    name="assignedPersonnelIds"
+                    multiple
+                    size="4"
+                    defaultValue={(selectedRequest.assignedPersonnel || []).map(({ id }) => id)}
+                    aria-label={`Personnel assigned to ${selectedRequest.referenceNo}`}
+                  >
+                    {personnel.map((person) => {
+                      const alreadyAssigned = selectedRequest.assignedPersonnel?.some(({ id }) => id === person.id)
+                      return (
+                        <option key={person.id} value={person.id} disabled={!person.isActive && !alreadyAssigned}>
+                          {person.fullName}{person.position ? ` · ${person.position}` : ''}{person.isActive ? '' : ' (inactive)'}
+                        </option>
+                      )
+                    })}
+                  </select>
+                  <small>Use Ctrl or Command to select multiple people.</small>
+                </label>
+                {['pickup-requests', 'recyclables-requests'].includes(selectedCollection) && (
+                  <label className="admin-personnel-field">Assigned truck
+                    <select name="assignedTruckId" defaultValue={selectedRequest.assignedTruckId || ''}>
+                      <option value="">No truck assigned</option>
+                      {trucks.map((truck) => <option key={truck.id} value={truck.id}>{truck.truckId} · {truck.plateNumber}</option>)}
+                    </select>
+                  </label>
+                )}
+                {selectedCollection === 'pickup-requests' && selectedRequest.status !== 'COMPLETED' && (
+                  <>
+                    <input name="measuredWasteKg" type="number" min="0" max="100000" step="0.01" placeholder="Total collected kg" aria-label="Measured total waste kg" />
+                    <input name="measuredRecyclablesKg" type="number" min="0" max="100000" step="0.01" placeholder="Recyclables kg (0 if none)" aria-label="Measured recyclables kg" />
+                    <input name="measuredCompostKg" type="number" min="0" max="100000" step="0.01" placeholder="Compost kg (0 if none)" aria-label="Measured compost kg" />
+                  </>
+                )}
+                {selectedCollection === 'recyclables-requests' && selectedRequest.status !== 'COMPLETED' && (
+                  <input name="actualCollectedKg" type="number" min="0" max="100000" step="0.01" placeholder="Actual collected kg" aria-label="Actual recyclable weight kg" />
+                )}
+                <input name={selectedCollection === 'environmental-reports' ? 'investigationNotes' : 'adminNotes'} placeholder="Internal note (optional)" maxLength={1500} />
+                <label className="admin-personnel-field admin-request-proof">Proof of completion
+                  <input name="proofOfCompletion" type="file" accept=".jpg,.jpeg,.png,.webp" />
+                </label>
+                <div className="admin-request-dialog__actions">
+                  <button className="admin-button admin-button--quiet-dark" type="button" onClick={() => setSelectedRequest(null)}>Cancel</button>
+                  <button className="admin-button" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save updates'}</button>
+                </div>
+              </form>
+            ) : <p>{selectedRequest.status.replaceAll('_', ' ')}</p>}
+          </div>
+        </ModalDialog>
+      )}
+    </>
   )
 }
 
@@ -88,19 +169,42 @@ function AdminPortal() {
   const navigate = useNavigate()
   const location = useLocation()
   const superAdmin = user?.role === 'SUPER_ADMIN'
+  const isAdministrator = ['ADMIN', 'SUPER_ADMIN'].includes(user?.role)
   const [section, setSection] = useState('dashboard')
-  const [collection, setCollection] = useState(requestCollections[0][0])
+  const [collection, setCollection] = useState('all')
   const [page, setPage] = useState(1)
   const [result, setResult] = useState(null)
   const [investigators, setInvestigators] = useState([])
   const [trucks, setTrucks] = useState([])
+  const [personnel, setPersonnel] = useState([])
   const [dashboardRequests, setDashboardRequests] = useState([])
+  const [profilePhoto, setProfilePhoto] = useState(null)
   const [routeData, setRouteData] = useState(null)
   const [operationsError, setOperationsError] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const visibleSection = section
+
+  useEffect(() => {
+    if (!user?.profilePhotoAvailable) return undefined
+
+    let active = true
+    let objectUrl = ''
+    authenticatedDownload('/auth/profile/photo')
+      .then((file) => {
+        if (!active) return
+        objectUrl = URL.createObjectURL(file)
+        setProfilePhoto({ userId: user.id, url: objectUrl })
+      })
+      .catch(() => {
+        if (active) setProfilePhoto(null)
+      })
+    return () => {
+      active = false
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [user?.id, user?.profilePhotoAvailable, user?.profilePhotoVersion])
 
   const refresh = useCallback(async () => {
     if (!user) return
@@ -109,45 +213,64 @@ function AdminPortal() {
       schedule: '/dashboard/stats',
       fleet: '/dashboard/stats',
       map: '/dashboard/stats',
-      requests: `/${collection}?page=${page}&limit=50`,
+      requests: collection === 'all' ? null : `/${collection}?page=${page}&limit=50`,
       announcements: `/announcements/manage?page=${page}&limit=50`,
       users: `/users/roles?page=${page}&limit=50`,
+      personnel: '/personnel',
     }
-    if (!endpoints[visibleSection]) return
+    if (!endpoints[visibleSection] && !(visibleSection === 'requests' && collection === 'all')) return
     setResult(null)
     setLoading(true)
     setError('')
     try {
-      const request = authenticatedRequest(endpoints[visibleSection])
-      const investigatorRequest = visibleSection === 'requests' && collection === 'environmental-reports'
+      const request = visibleSection === 'requests' && collection === 'all'
+        ? Promise.all(serviceRequestCollections.map(([requestCollection]) =>
+            authenticatedRequest(`/${requestCollection}?page=1&limit=100`),
+          ))
+        : authenticatedRequest(endpoints[visibleSection])
+      const investigatorRequest = visibleSection === 'requests' && ['environmental-reports', 'all'].includes(collection)
         ? authenticatedRequest('/investigators')
         : Promise.resolve({ data: [] })
-      const truckRequest = visibleSection === 'requests' && ['pickup-requests', 'recyclables-requests'].includes(collection)
+      const personnelRequest = ['requests', 'personnel'].includes(visibleSection)
+        ? authenticatedRequest('/personnel')
+        : Promise.resolve({ data: [] })
+      const truckRequest = visibleSection === 'requests' && ['pickup-requests', 'recyclables-requests', 'all'].includes(collection)
         ? authenticatedRequest('/trucks?limit=100')
         : Promise.resolve({ data: [] })
       const operationsRequest = operationalSections.has(visibleSection)
         ? Promise.allSettled([
             publicRequest('/public/dashboard'),
-            ...(user.role === 'ADMIN'
+            ...(isAdministrator
               ? operationSources.map(({ path }) => authenticatedRequest(`${path}?page=1&limit=100`))
               : []),
           ])
         : Promise.resolve(null)
-      const [data, investigatorData, truckData, operationsData] = await Promise.all([
+      const [data, investigatorData, personnelData, truckData, operationsData] = await Promise.all([
         request,
         investigatorRequest,
+        personnelRequest,
         truckRequest,
         operationsRequest,
       ])
-      setResult(['requests', 'announcements', 'users'].includes(visibleSection)
-        ? paginatedData(data, visibleSection)
-        : data)
+      if (visibleSection === 'requests' && collection === 'all') {
+        const allRequests = data.flatMap((response, index) => {
+          const requestCollection = serviceRequestCollections[index][0]
+          return paginatedData(response, requestCollection).data.map((request) => ({ ...request, requestCollection }))
+        })
+        allRequests.sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt))
+        setResult({ data: allRequests, pagination: null })
+      } else {
+        setResult(['requests', 'announcements', 'users'].includes(visibleSection)
+          ? paginatedData(data, visibleSection)
+          : data)
+      }
       setInvestigators(investigatorData.data || [])
+      setPersonnel(personnelData.data || [])
       setTrucks(truckData.data || [])
       if (operationsData) {
         const [mapResult, ...requestResults] = operationsData
         setRouteData(mapResult.status === 'fulfilled' ? mapResult.value.data : null)
-        if (user.role === 'ADMIN') {
+        if (isAdministrator) {
           const records = []
           const unavailableSources = []
           requestResults.forEach((sourceResult, index) => {
@@ -178,7 +301,7 @@ function AdminPortal() {
     } finally {
       setLoading(false)
     }
-  }, [collection, page, user, visibleSection])
+  }, [collection, isAdministrator, page, user, visibleSection])
 
   useEffect(() => {
     let active = true
@@ -231,8 +354,11 @@ function AdminPortal() {
     const noteField = requestCollection === 'environmental-reports' ? 'investigationNotes' : 'adminNotes'
     if (formData.get(noteField)) body.append(noteField, formData.get(noteField))
     for (const field of ['assignedInvestigatorId', 'assignedTruckId']) {
-      if (formData.get(field)) body.append(field, formData.get(field))
+      if (formData.has(field)) body.append(field, formData.get(field) || '')
     }
+    const assignedPersonnelIds = new Set(formData.getAll('assignedPersonnelIds').filter(Boolean))
+    request.assignedPersonnel?.filter((person) => !person.isActive).forEach((person) => assignedPersonnelIds.add(person.id))
+    body.append('assignedPersonnelIds', [...assignedPersonnelIds].join(','))
     if (nextStatus === 'COMPLETED' && requestCollection === 'pickup-requests') {
       for (const field of ['measuredWasteKg', 'measuredRecyclablesKg', 'measuredCompostKg']) {
         const value = formData.get(field)
@@ -245,7 +371,7 @@ function AdminPortal() {
     }
     const proof = formData.get('proofOfCompletion')
     if (proof instanceof File && proof.size) body.append('proofOfCompletion', proof)
-    await runAction(
+    return runAction(
       () => authenticatedUpload(`/${requestCollection}/${request.id}/status`, body),
       `Request ${request.referenceNo} updated.`,
     )
@@ -272,64 +398,114 @@ function AdminPortal() {
     }
   }
 
-  const permissions = user.permissions || []
-  const canManageRequests = permissions.includes('requests:manage') || permissions.includes('requests:update_status')
-  const canManageReports = superAdmin || permissions.includes('reports:manage')
+  const canManageRequests = isAdministrator
+  const canManageReports = isAdministrator
   const navigation = [
     ['dashboard', 'Dashboard', true],
     ['requests', 'Service Requests', canManageRequests],
-    ['reports', 'Reports', canManageReports],
     ['schedule', 'Collection Schedule', canManageRequests],
     ['fleet', 'Fleet Tracking', true],
     ['map', 'Map View', true],
-    ['announcements', 'Announcements', permissions.includes('announcements:manage')],
+    ['announcements', 'Announcements', isAdministrator],
+    ['personnel', 'Personnel', true],
+    ['reports', 'Reports', canManageReports],
     ['analytics', 'Analytics', canManageReports],
-    ['users', 'Users', superAdmin],
-    ['settings', 'Settings', superAdmin],
     ['junkshop', 'Junkshop reporting', canManageReports],
+    ['users', 'Users', true],
   ]
+  const sectionDescriptions = {
+    dashboard: 'Current requests, priorities, and fleet activity.',
+    requests: 'Review requests and assign staff to service work.',
+    reports: 'Export service and collection data.',
+    schedule: 'Review upcoming collection work.',
+    fleet: 'Manage trucks, routes, and collections.',
+    map: 'View service locations and route information.',
+    announcements: 'Publish community updates and events.',
+    personnel: 'Manage the dispatch roster.',
+    analytics: 'Review service and collection trends.',
+    users: 'Manage registered accounts and access.',
+    junkshop: 'Record junkshop reports and materials.',
+  }
   const urgentAlertCount = dashboardRequests.filter((request) =>
     isUrgentRecord(request) && !['COMPLETED', 'REJECTED'].includes(request.status),
   ).length
+  const selectSection = (key) => {
+    setSection(key)
+    setPage(1)
+    setResult(null)
+    setError('')
+    setNotice('')
+  }
 
   return (
     <div className="admin-portal">
       <header className="admin-header">
         <div><p>i-WASTE ADMINISTRATION</p><h1>{superAdmin ? 'Super admin portal' : 'Admin dashboard'}</h1></div>
         <div className="admin-identity">
-          <div className="admin-alert-counter" role="status" aria-label={`${urgentAlertCount} urgent alerts`}>
-            <span>Active alerts</span><strong>{urgentAlertCount}</strong>
-          </div>
-          <Link className="admin-profile-link" to="/profile" state={{ backgroundLocation: location }}>{user.fullName} · Profile</Link>
+          <button
+            type="button"
+            className="admin-alert-button"
+            aria-label={`${urgentAlertCount} urgent alerts. Open service requests.`}
+            title="View urgent service requests"
+            onClick={() => selectSection('requests')}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
+            </svg>
+            <span className="admin-alert-count">{urgentAlertCount}</span>
+          </button>
+          <Link className="admin-profile-link" to="/profile" state={{ backgroundLocation: location }} title={`${user.fullName} · Profile`}>
+            <span className="admin-profile-avatar" aria-hidden="true">
+              {user.profilePhotoAvailable && profilePhoto?.userId === user.id
+                ? <img src={profilePhoto.url} alt="" />
+                : user.fullName?.trim().charAt(0).toUpperCase() || 'A'}
+            </span>
+            <span className="admin-profile-name">{user.fullName}</span>
+          </Link>
           <button className="admin-button admin-button--quiet" onClick={signOut}>Sign out</button>
         </div>
       </header>
       <div className="admin-shell">
         <nav className="admin-sidebar" aria-label="Administration">
-          {navigation.map(([key, label, available]) => (
-            <button
-              type="button"
-              key={key}
-              className={visibleSection === key ? 'is-active' : ''}
-              disabled={!available}
-              title={available ? undefined : 'This section is not available for your account.'}
-              onClick={() => { setSection(key); setPage(1); setResult(null); setError(''); setNotice('') }}
-            >
-              {label}
-            </button>
+          {adminNavGroups.map(([group, keys]) => (
+            <div className="admin-nav-group" key={group}>
+              <span className="admin-nav-heading">{group}</span>
+              {keys.map((key) => {
+                const [sectionKey, label, available] = navigation.find(([navKey]) => navKey === key)
+                return (
+                  <button
+                    type="button"
+                    key={sectionKey}
+                    className={visibleSection === sectionKey ? 'is-active' : ''}
+                    disabled={!available}
+                    aria-current={visibleSection === sectionKey ? 'page' : undefined}
+                    title={available ? undefined : 'This section is not available for your account.'}
+                    onClick={() => selectSection(sectionKey)}
+                  >
+                    {label}
+                  </button>
+                )
+              })}
+            </div>
           ))}
         </nav>
         <main className="admin-content">
-          <div className="admin-content-heading"><div><p>ADMINISTRATION</p><h2>{navigation.find(([key]) => key === visibleSection)?.[1]}</h2></div>{loading && <span role="status">Loading…</span>}</div>
+          <div className="admin-content-heading">
+            <div>
+              <p>ADMINISTRATION</p>
+              <h2>{navigation.find(([key]) => key === visibleSection)?.[1]}</h2>
+              <span className="admin-content-description">{sectionDescriptions[visibleSection]}</span>
+            </div>
+            {loading && <span role="status">Loading…</span>}
+          </div>
           {error && <p className="admin-message admin-message--error" role="alert">{error}</p>}
           {notice && <p className="admin-message" role="status">{notice}</p>}
           {visibleSection === 'dashboard' && (
             <Dashboard
               data={result?.data}
               requests={dashboardRequests}
-              routeData={routeData}
               operationsError={operationsError}
-              canViewActivity={user.role === 'ADMIN'}
+              onNavigate={selectSection}
             />
           )}
           {visibleSection === 'requests' && (
@@ -339,48 +515,70 @@ function AdminPortal() {
                   {requestCollections.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
                 </select>
               </label>
+              {collection === 'all' && <p className="admin-panel-note">Showing the latest 100 requests from each service. Choose a specific service to browse its full request history.</p>}
               <RequestTable
+                key={collection}
                 requests={result?.data || []}
                 collection={collection}
                 onUpdate={updateRequest}
-                canUpdateStatus={permissions.includes('requests:update_status')}
+                canUpdateStatus={isAdministrator}
                 investigators={investigators}
                 trucks={trucks}
+                personnel={personnel}
+                error={error}
+                saving={loading}
               />
-              <Pagination pagination={result?.pagination} onChange={setPage} />
+              {collection !== 'all' && <Pagination pagination={result?.pagination} onChange={setPage} />}
             </>
           )}
           {visibleSection === 'reports' && <ReportSection onDownload={downloadReport} />}
-          {visibleSection === 'analytics' && <ReportSection onDownload={downloadReport} />}
+          {visibleSection === 'analytics' && <AnalyticsDashboard />}
           {visibleSection === 'junkshop' && <JunkshopReporting />}
           {visibleSection === 'schedule' && <CollectionSchedule requests={dashboardRequests} error={operationsError} />}
-          {visibleSection === 'fleet' && <FleetSection data={result?.data} routeData={routeData} requests={dashboardRequests} error={operationsError} superAdmin={superAdmin} />}
+          {visibleSection === 'fleet' && <FleetSection data={result?.data} routeData={routeData} requests={dashboardRequests} error={operationsError} />}
           {visibleSection === 'map' && <MapSection routeData={routeData} requests={dashboardRequests} error={operationsError} />}
           {visibleSection === 'announcements' && (
             <>
               <Announcements
                 announcements={result?.data || []}
-                onCreate={(body) => runAction(() => authenticatedRequest('/announcements', { body }), 'Announcement saved.')}
+                onCreate={(body) => runAction(() => authenticatedUpload('/announcements', body, 'POST'), 'Announcement saved.')}
                 onUpdate={(id, body) => runAction(() => authenticatedRequest(`/announcements/${id}`, { method: 'PATCH', body }), 'Announcement updated.')}
                 onDelete={(id) => runAction(() => authenticatedRequest(`/announcements/${id}`, { method: 'DELETE' }), 'Announcement deleted.')}
               />
               <Pagination pagination={result?.pagination} onChange={setPage} />
             </>
           )}
-          {visibleSection === 'users' && superAdmin && (
+          {visibleSection === 'personnel' && (
+            <PersonnelManagement
+              personnel={result?.data || personnel}
+              onCreate={(body) => runAction(() => authenticatedRequest('/personnel', { method: 'POST', body }), 'Personnel added.')}
+              onUpdate={(id, body) => runAction(() => authenticatedRequest(`/personnel/${id}`, { method: 'PATCH', body }), 'Personnel updated.')}
+            />
+          )}
+          {visibleSection === 'users' && (
             <>
               <UserRoleManagement
                 users={result?.data || []}
                 currentUserId={user.id}
+                canManageRoles={superAdmin}
+                canSetPasswords={superAdmin}
+                canDeleteAccounts={superAdmin}
                 onSave={(id, role) => runAction(
                   () => authenticatedRequest(`/users/${id}/role`, { method: 'PATCH', body: { role } }),
                   'User role updated.',
+                )}
+                onSetPassword={(id, newPassword) => runAction(
+                  () => authenticatedRequest(`/users/${id}/password`, { method: 'PATCH', body: { newPassword } }),
+                  'Temporary password set. The user must change it when signing in.',
+                )}
+                onDelete={(id) => runAction(
+                  () => authenticatedRequest(`/users/${id}`, { method: 'DELETE' }),
+                  'User account deleted.',
                 )}
               />
               <Pagination pagination={result?.pagination} onChange={setPage} />
             </>
           )}
-          {visibleSection === 'settings' && superAdmin && <SettingsSection />}
         </main>
       </div>
     </div>
@@ -411,7 +609,7 @@ function activityTitle(record) {
 function statusGroup(record) {
   if (record.status === 'COMPLETED') return 'Completed'
   if (record.status === 'IN_PROGRESS') return 'In Progress'
-  if (record.status === 'SCHEDULED' || record.assignedTruckId || record.assignedInvestigatorId) return 'Assigned'
+  if (record.status === 'SCHEDULED' || record.assignedTruckId || record.assignedInvestigatorId || record.assignedPersonnel?.length) return 'Assigned'
   if (['SUBMITTED', 'UNDER_REVIEW'].includes(record.status)) return 'Pending'
   return null
 }
@@ -419,7 +617,7 @@ function statusGroup(record) {
 function statusTone(record) {
   if (record.status === 'COMPLETED') return 'completed'
   if (isUrgentRecord(record)) return 'urgent'
-  if (record.status === 'SCHEDULED' || record.assignedTruckId || record.assignedInvestigatorId) return 'assigned'
+  if (record.status === 'SCHEDULED' || record.assignedTruckId || record.assignedInvestigatorId || record.assignedPersonnel?.length) return 'assigned'
   if (record.status === 'IN_PROGRESS') return 'in-progress'
   if (['SUBMITTED', 'UNDER_REVIEW'].includes(record.status)) return 'pending'
   return 'neutral'
@@ -434,65 +632,95 @@ function requestLocation(record) {
   return record.location || record.pickupAddress || record.address || 'Location not provided'
 }
 
-function Dashboard({ data, requests, routeData, operationsError, canViewActivity }) {
+function Dashboard({ data, requests, operationsError, onNavigate }) {
   if (!data) return <p>Administration metrics will appear here.</p>
-  const reportRequests = requests.filter((request) => request.operationKind === 'report')
-  const openEnvironmentalReports = reportRequests.filter((request) => !['COMPLETED', 'REJECTED'].includes(request.status))
-  const activeReports = requests.filter((request) =>
-    ['report', 'tree', 'waterway'].includes(request.operationKind) &&
-    !['COMPLETED', 'REJECTED'].includes(request.status),
-  )
-  const recentReports = reportRequests.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 5)
-  const recentActivity = requests
-    .filter((request) => ['tree', 'report', 'waterway'].includes(request.operationKind))
-    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
-    .slice(0, 8)
+  const priorityRequests = requests
+    .filter((request) => !['COMPLETED', 'REJECTED'].includes(request.status))
+    .sort((a, b) => {
+      const priority = (request) => isUrgentRecord(request) ? 2 : ['SUBMITTED', 'UNDER_REVIEW'].includes(request.status) ? 1 : 0
+      return priority(b) - priority(a) || new Date(b.createdAt) - new Date(a.createdAt)
+    })
+    .slice(0, 6)
   const groups = requests.reduce((counts, request) => {
     const group = statusGroup(request)
     if (group) counts[group] += 1
     return counts
   }, { Pending: 0, Assigned: 0, 'In Progress': 0, Completed: 0 })
-  const urgentCount = activeReports.filter(isUrgentRecord).length
+  const urgentCount = requests.filter((request) =>
+    !['COMPLETED', 'REJECTED'].includes(request.status) && isUrgentRecord(request),
+  ).length
 
   return (
     <div className="admin-dashboard">
       <div className="admin-dashboard-intro">
         <div>
-          <p className="admin-live-label"><span aria-hidden="true">🌿</span> LIVE OPERATIONS</p>
-          <p>Service activity and fleet records refresh every 30 seconds.</p>
+          <p className="admin-live-label"><span aria-hidden="true">●</span> OPERATIONS OVERVIEW</p>
+          <p>Prioritize urgent work, incoming requests, and collection activity.</p>
         </div>
-        <span className="admin-dashboard-alert"><strong>{urgentCount}</strong> urgent reports</span>
+        <span className="admin-dashboard-alert"><strong>{urgentCount}</strong> urgent items</span>
       </div>
       <section className="admin-kpi-grid" aria-label="Operational key performance indicators">
-        <article className="admin-kpi-card">
-          <span>Active requests</span><strong>{data.requests?.active ?? 0}</strong>
-          <small>Awaiting completion</small>
-        </article>
         <article className="admin-kpi-card admin-kpi-card--pending">
           <span>Pending requests</span><strong>{data.requests?.pending ?? 0}</strong>
           <small>Submitted or under review</small>
         </article>
         <article className="admin-kpi-card admin-kpi-card--urgent">
-          <span>Urgent reports</span><strong>{urgentCount}</strong>
+          <span>Urgent requests</span><strong>{urgentCount}</strong>
           <small>Explicit urgent/emergency flags</small>
+        </article>
+        <article className="admin-kpi-card">
+          <span>Active requests</span><strong>{data.requests?.active ?? 0}</strong>
+          <small>Awaiting completion</small>
         </article>
         <article className="admin-kpi-card">
           <span>Active collection trucks</span><strong>{data.trucks?.active ?? 0}<small> / {data.trucks?.total ?? 0}</small></strong>
           <small>Current fleet availability</small>
         </article>
       </section>
+      <nav className="admin-quick-actions" aria-label="Common admin tasks">
+        <span>QUICK ACTIONS</span>
+        <button type="button" onClick={() => onNavigate('requests')}>Review service requests <b aria-hidden="true">→</b></button>
+        <button type="button" onClick={() => onNavigate('schedule')}>View collection schedule <b aria-hidden="true">→</b></button>
+        <button type="button" onClick={() => onNavigate('announcements')}>Publish community event <b aria-hidden="true">→</b></button>
+      </nav>
       <div className="admin-dashboard-grid">
+        <section className="admin-dashboard-panel admin-priority-panel" aria-labelledby="admin-priority-title">
+          <div className="admin-panel-heading">
+            <div>
+              <h3 id="admin-priority-title">Needs attention</h3>
+              <small>Urgent and newly submitted requests first</small>
+            </div>
+            <button type="button" className="admin-link-button" onClick={() => onNavigate('requests')}>All requests →</button>
+          </div>
+          <div className="admin-priority-list">
+            {priorityRequests.map((request) => (
+              <article className="admin-priority-item" key={`${request.operationKind}-${request.id}`}>
+                <div className="admin-priority-item__main">
+                  <strong>{activityTitle(request)}</strong>
+                  <span>{request.referenceNo} · {requestLocation(request)}</span>
+                  <small>{formatActivityTime(request.createdAt)}</small>
+                </div>
+                <div className="admin-priority-item__status">
+                  <StatusBadge record={request} />
+                  {isUrgentRecord(request) && <span className="admin-urgent-tag">Urgent</span>}
+                </div>
+              </article>
+            ))}
+            {!priorityRequests.length && <p className="admin-panel-empty">No open service requests. You’re all caught up.</p>}
+          </div>
+        </section>
+
         <section className="admin-dashboard-panel" aria-labelledby="admin-status-overview-title">
           <div className="admin-panel-heading">
-            <h3 id="admin-status-overview-title"><span aria-hidden="true">♻</span> Request status overview</h3>
-            <small>Latest 100 records per service</small>
+            <h3 id="admin-status-overview-title">Request status</h3>
+            <span className="admin-panel-count">All services</span>
           </div>
           <div className="admin-status-overview">
             {[
-              ['Pending', 'SUBMITTED / UNDER REVIEW'],
-              ['Assigned', 'SCHEDULED'],
-              ['In Progress', 'IN PROGRESS'],
-              ['Completed', 'COMPLETED'],
+              ['Pending', 'Submitted or in review'],
+              ['Assigned', 'Scheduled'],
+              ['In Progress', 'Currently being handled'],
+              ['Completed', 'Finished requests'],
             ].map(([label, hint]) => (
               <div className="admin-status-row" key={label}>
                 <span className={`admin-status-dot admin-status-dot--${label.toLowerCase().replaceAll(' ', '-')}`} aria-hidden="true" />
@@ -501,58 +729,7 @@ function Dashboard({ data, requests, routeData, operationsError, canViewActivity
               </div>
             ))}
           </div>
-          {!canViewActivity && <p className="admin-panel-note">Detailed service requests are not available to this role.</p>}
         </section>
-
-        <section className="admin-dashboard-panel" aria-labelledby="admin-recent-reports-title">
-          <div className="admin-panel-heading">
-            <h3 id="admin-recent-reports-title">Recent reports</h3>
-            <span className="admin-panel-count">{openEnvironmentalReports.length} open</span>
-          </div>
-          <div className="admin-report-feed">
-            {recentReports.map((report) => (
-              <article className="admin-report-item" key={report.id}>
-                <div className="admin-report-item-heading">
-                  <strong>{activityTitle(report)}</strong>
-                  <StatusBadge record={report} />
-                </div>
-                <span>{report.referenceNo} · {requestLocation(report)}</span>
-                <small>{formatActivityTime(report.createdAt)}</small>
-              </article>
-            ))}
-            {!recentReports.length && <p className="admin-panel-empty">No recent environmental reports.</p>}
-          </div>
-        </section>
-
-        <section className="admin-dashboard-panel" aria-labelledby="admin-activity-title">
-          <div className="admin-panel-heading">
-            <h3 id="admin-activity-title"><span aria-hidden="true">🌱</span> Live activity</h3>
-            <span className="admin-live-indicator"><i aria-hidden="true" /> Live</span>
-          </div>
-          <div className="admin-activity-feed" aria-live="polite">
-            {recentActivity.map((item) => (
-              <article className="admin-activity-item" key={`${item.operationKind}-${item.id}`}>
-                <span className={`admin-activity-icon admin-activity-icon--${item.operationKind}`} aria-hidden="true">
-                  {item.operationKind === 'tree' ? '🌳' : item.operationKind === 'waterway' ? '≋' : '♻'}
-                </span>
-                <div>
-                  <div className="admin-report-item-heading">
-                    <strong>{activityTitle(item)}</strong><StatusBadge record={item} />
-                  </div>
-                  <span>{item.referenceNo} · {requestLocation(item)}</span>
-                  <small>{formatActivityTime(item.createdAt)}</small>
-                </div>
-              </article>
-            ))}
-            {!recentActivity.length && (
-              <p className="admin-panel-empty">
-                {canViewActivity ? 'No recent tree, environmental, or waterway activity.' : 'Activity details are not available to this role.'}
-              </p>
-            )}
-          </div>
-        </section>
-
-        <OperationsMap routeData={routeData} requests={requests} />
 
         <TruckMonitoring data={data} />
       </div>
@@ -683,13 +860,13 @@ function CollectionSchedule({ requests, error }) {
   )
 }
 
-function FleetSection({ data, routeData, requests, error, superAdmin }) {
+function FleetSection({ data, routeData, requests, error }) {
   return (
     <div className="admin-stack">
       {error && <p className="admin-message admin-message--error" role="alert">{error}</p>}
       <OperationsMap routeData={routeData} requests={requests} />
       <TruckMonitoring data={data} />
-      {superAdmin && <FleetManagement />}
+      <FleetManagement />
     </div>
   )
 }
@@ -700,15 +877,6 @@ function MapSection({ routeData, requests, error }) {
       {error && <p className="admin-message admin-message--error" role="alert">{error}</p>}
       <OperationsMap routeData={routeData} requests={requests} />
     </div>
-  )
-}
-
-function SettingsSection() {
-  return (
-    <section className="admin-dashboard-panel">
-      <h3>System settings</h3>
-      <p className="admin-panel-note">System settings are not available in this portal yet.</p>
-    </section>
   )
 }
 
@@ -725,9 +893,9 @@ function Pagination({ pagination, onChange }) {
 
 function ReportSection({ onDownload }) {
   return (
-    <div className="admin-stack">
+    <div className="admin-report-layout">
       <MonthlyVolumeReports />
-      <form className="admin-form admin-report-form" onSubmit={onDownload}>
+      <form className="admin-form admin-report-form admin-report-export" onSubmit={onDownload}>
         <h3>Request and activity exports</h3>
         <label>Report type<select name="type"><option value="pickup">Pickup requests</option><option value="land">Tree requests</option><option value="water">Waterway requests</option><option value="environmental">Environmental reports</option><option value="trips">Trip tickets</option></select></label>
         <label>Format<select name="format"><option value="csv">CSV</option><option value="xlsx">Excel</option><option value="pdf">PDF</option></select></label>
@@ -735,6 +903,141 @@ function ReportSection({ onDownload }) {
       </form>
     </div>
   )
+}
+
+const analyticsPeriods = [
+  ['weekly', 'Weekly'],
+  ['monthly', 'Monthly'],
+  ['annually', 'Annually'],
+]
+
+function AnalyticsDashboard() {
+  const [period, setPeriod] = useState('weekly')
+  const [analytics, setAnalytics] = useState(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    authenticatedRequest(`/reports/analytics?period=${period}`)
+      .then((response) => {
+        if (active) setAnalytics(response.data)
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.message || 'Analytics could not be loaded.')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => { active = false }
+  }, [period])
+
+  function changePeriod(nextPeriod) {
+    if (nextPeriod === period) return
+    setPeriod(nextPeriod)
+    setAnalytics(null)
+    setLoading(true)
+    setError('')
+  }
+
+  const points = analytics ? analyticsGraphPoints(analytics, period) : []
+  const maxCount = Math.max(1, ...points.map(({ requests }) => requests))
+  const rangeLabel = analytics ? analyticsDateRange(analytics.from, analytics.to) : ''
+
+  return (
+    <section className="admin-analytics" aria-labelledby="admin-analytics-title">
+      <div className="admin-analytics-heading">
+        <div>
+          <h3 id="admin-analytics-title">Service requests</h3>
+          {rangeLabel && <p>{rangeLabel}</p>}
+        </div>
+        <div className="admin-period-tabs" role="group" aria-label="Analytics date range">
+          {analyticsPeriods.map(([value, label]) => (
+            <button
+              type="button"
+              key={value}
+              aria-pressed={period === value}
+              className={period === value ? 'is-selected' : ''}
+              onClick={() => changePeriod(value)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+      {error && <p className="admin-message admin-message--error" role="alert">{error}</p>}
+      {loading
+        ? <p className="admin-panel-note" role="status">Loading request activity…</p>
+        : error
+          ? null
+          : (
+          <div
+            className="admin-analytics-chart"
+            style={{ gridTemplateColumns: `repeat(${points.length}, minmax(0, 1fr))` }}
+            role="img"
+            aria-label={`${analyticsPeriods.find(([value]) => value === period)?.[1]} service request counts: ${points.map(({ label, requests }) => `${label}: ${requests}`).join(', ')}`}
+          >
+            {points.map(({ key, label, requests }) => (
+              <div className="admin-analytics-point" key={key} title={`${label}: ${requests} requests`}>
+                <span>{requests}</span>
+                <div className="admin-analytics-bar-track">
+                  <i style={{ height: `${requests ? Math.max(4, requests / maxCount * 100) : 0}%` }} />
+                </div>
+                <small>{label}</small>
+              </div>
+            ))}
+          </div>
+        )}
+      {!loading && !error && !points.some(({ requests }) => requests > 0) && (
+        <p className="admin-panel-note">No service requests were recorded in this period.</p>
+      )}
+    </section>
+  )
+}
+
+function analyticsGraphPoints(analytics, period) {
+  const start = new Date(analytics.from)
+  const count = { weekly: 7, monthly: 12, annually: 5 }[period]
+  const keyFor = (date) => {
+    const year = date.getUTCFullYear()
+    const month = String(date.getUTCMonth() + 1).padStart(2, '0')
+    const day = String(date.getUTCDate()).padStart(2, '0')
+    if (period === 'weekly') return `${year}-${month}-${day}`
+    if (period === 'monthly') return `${year}-${month}`
+    return String(year)
+  }
+  const requestsByDate = new Map(analytics.buckets.map((bucket) => [
+    keyFor(new Date(bucket.date)),
+    Number(bucket.requests),
+  ]))
+
+  return Array.from({ length: count }, (_, index) => {
+    const date = period === 'weekly'
+      ? new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth(), start.getUTCDate() + index))
+      : period === 'monthly'
+        ? new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + index, 1))
+        : new Date(Date.UTC(start.getUTCFullYear() + index, 0, 1))
+    const label = period === 'weekly'
+      ? date.toLocaleDateString(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC' })
+      : period === 'monthly'
+        ? date.toLocaleDateString(undefined, { month: 'short', timeZone: 'UTC' })
+        : String(date.getUTCFullYear())
+    const key = keyFor(date)
+    return { key, label, requests: requestsByDate.get(key) || 0 }
+  })
+}
+
+function analyticsDateRange(from, to) {
+  const first = new Date(from)
+  const last = new Date(to)
+  last.setUTCDate(last.getUTCDate() - 1)
+  const format = (date) => date.toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
+  return `${format(first)} – ${format(last)}`
 }
 
 function MonthlyVolumeReports() {
@@ -1123,20 +1426,20 @@ function Announcements({ announcements, onCreate, onUpdate, onDelete }) {
     event.preventDefault()
     const formElement = event.currentTarget
     const form = new FormData(formElement)
-    const saved = await onCreate({
-      title: form.get('title'),
-      body: form.get('body'),
-      category: form.get('category'),
-      publishedAt: form.get('publish') ? new Date().toISOString() : null,
-      ...(form.get('startsAt') ? { startsAt: new Date(form.get('startsAt')).toISOString() } : {}),
-      ...(form.get('location') ? { location: form.get('location') } : {}),
-    })
+    const body = new FormData()
+    for (const field of ['title', 'body', 'category']) body.append(field, form.get(field))
+    if (form.get('publish')) body.append('publishedAt', new Date().toISOString())
+    if (form.get('startsAt')) body.append('startsAt', new Date(form.get('startsAt')).toISOString())
+    if (form.get('location')) body.append('location', form.get('location'))
+    const image = form.get('image')
+    if (image instanceof File && image.size) body.append('image', image)
+    const saved = await onCreate(body)
     if (saved) formElement.reset()
   }
 
   return (
     <div className="admin-stack">
-      <form className="admin-form admin-form--wide" onSubmit={submit}>
+      <form className="admin-form admin-form--wide admin-announcement-form" onSubmit={submit}>
         <label>Title<input name="title" required maxLength="160" /></label>
         <label>Content type
           <select name="category" defaultValue="ANNOUNCEMENT">
@@ -1153,13 +1456,19 @@ function Announcements({ announcements, onCreate, onUpdate, onDelete }) {
         <label>Content<textarea name="body" required maxLength="4000" rows="4" /></label>
         <label>Activity date and time<input name="startsAt" type="datetime-local" /></label>
         <label>Location<input name="location" maxLength="300" /></label>
+        <label>Event image<input name="image" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" /></label>
         <label className="admin-checkbox"><input type="checkbox" name="publish" /> Publish immediately</label>
         <button className="admin-button">Create announcement</button>
       </form>
       <div className="admin-record-list">
         {announcements.map((item) => (
           <article key={item.id}>
-            <div><h3>{item.title}</h3><p>{item.category?.replaceAll('_', ' ')}</p><p>{item.body}</p><small>{item.publishedAt ? `Published ${new Date(item.publishedAt).toLocaleString()}` : 'Draft'}{item.startsAt ? ` · ${new Date(item.startsAt).toLocaleString()}` : ''}{item.location ? ` · ${item.location}` : ''}</small></div>
+            <div>
+              <h3>{item.title}</h3><p>{item.category?.replaceAll('_', ' ')}</p><p>{item.body}</p>
+              {item.image && item.publishedAt && <img className="admin-announcement-image" src={publicAssetUrl(`/attachments/${item.image.id}`)} alt="" loading="lazy" />}
+              {item.image && !item.publishedAt && <small>Image will appear in the Community feed when published.</small>}
+              <small>{item.publishedAt ? `Published ${new Date(item.publishedAt).toLocaleString()}` : 'Draft'}{item.startsAt ? ` · ${new Date(item.startsAt).toLocaleString()}` : ''}{item.location ? ` · ${item.location}` : ''}</small>
+            </div>
             <div className="admin-actions">
               <button className="admin-button admin-button--small" onClick={() => onUpdate(item.id, { publishedAt: item.publishedAt ? null : new Date().toISOString() })}>{item.publishedAt ? 'Unpublish' : 'Publish'}</button>
               <button className="admin-button admin-button--small admin-button--danger" onClick={() => onDelete(item.id)}>Delete</button>
@@ -1172,27 +1481,158 @@ function Announcements({ announcements, onCreate, onUpdate, onDelete }) {
   )
 }
 
-function UserRoleManagement({ users, currentUserId, onSave }) {
+function PersonnelManagement({ personnel, onCreate, onUpdate }) {
+  async function create(event) {
+    event.preventDefault()
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
+    const saved = await onCreate({
+      fullName: form.get('fullName'),
+      position: form.get('position') || null,
+    })
+    if (saved) formElement.reset()
+  }
+
   return (
     <div className="admin-stack">
-      <p className="admin-message">Assign Resident or Admin access. Super-admin accounts and your own role are protected.</p>
+      <form className="admin-form admin-form--wide" onSubmit={create}>
+        <h3>Add employee/personnel</h3>
+        <label>Full name<input name="fullName" required minLength="2" maxLength="120" /></label>
+        <label>Position or team<input name="position" maxLength="120" /></label>
+        <button className="admin-button">Add personnel</button>
+      </form>
+      <div className="admin-record-list">
+        {personnel.map((person) => (
+          <PersonnelEditor key={person.id} person={person} onUpdate={onUpdate} />
+        ))}
+        {!personnel.length && <p>No personnel records yet.</p>}
+      </div>
+    </div>
+  )
+}
+
+function PersonnelEditor({ person, onUpdate }) {
+  async function submit(event) {
+    event.preventDefault()
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
+    await onUpdate(person.id, {
+      fullName: form.get('fullName'),
+      position: form.get('position') || null,
+      isActive: form.get('isActive') === 'on',
+    })
+  }
+
+  return (
+    <form className="admin-personnel-editor" onSubmit={submit}>
+      <label>Name<input name="fullName" defaultValue={person.fullName} required minLength="2" maxLength="120" /></label>
+      <label>Position or team<input name="position" defaultValue={person.position || ''} maxLength="120" /></label>
+      <label className="admin-checkbox"><input type="checkbox" name="isActive" defaultChecked={person.isActive} /> Active for dispatch</label>
+      <button className="admin-button admin-button--small">Save</button>
+    </form>
+  )
+}
+
+function UserRoleManagement({
+  users,
+  currentUserId,
+  canManageRoles,
+  canSetPasswords,
+  canDeleteAccounts,
+  onSave,
+  onSetPassword,
+  onDelete,
+}) {
+  return (
+    <div className="admin-stack">
+      <p className="admin-message">
+        {canManageRoles
+          ? 'Manage registered accounts. Super-admin accounts and your own account are protected; account deletion may be blocked when operational records must be retained.'
+          : 'User accounts are read-only here. Only Super Admins can delete accounts, change passwords, or change user roles.'}
+      </p>
       <div className="admin-table-wrap"><table className="admin-table">
-        <thead><tr><th>User account</th><th>Status</th><th>Assigned role</th><th>Created</th></tr></thead>
+        <thead><tr><th>User account</th><th>Status</th><th>Assigned role</th>{canSetPasswords && <th>Password</th>}{canDeleteAccounts && <th>Account</th>}<th>Created</th></tr></thead>
         <tbody>{users.map((account) => (
           <tr key={account.id}>
             <td>{account.fullName}<small>{account.email}</small></td>
             <td>{account.status}</td>
             <td>
-              {account.role === 'SUPER_ADMIN' || account.id === currentUserId
+              {!canManageRoles || account.role === 'SUPER_ADMIN' || account.id === currentUserId
                 ? account.role.replaceAll('_', ' ')
                 : <RoleEditor user={account} onSave={onSave} />}
             </td>
+            {canSetPasswords && (
+              <td>
+                {account.role === 'SUPER_ADMIN' || account.id === currentUserId
+                  ? 'Protected'
+                  : <PasswordResetEditor user={account} onSave={onSetPassword} />}
+              </td>
+            )}
+            {canDeleteAccounts && (
+              <td>
+                {account.role === 'SUPER_ADMIN' || account.id === currentUserId
+                  ? 'Protected'
+                  : <button
+                      type="button"
+                      className="admin-button admin-button--small admin-button--danger"
+                      onClick={() => {
+                        if (window.confirm(`Permanently delete the account for ${account.fullName}? This cannot be undone.`)) {
+                          onDelete(account.id)
+                        }
+                      }}
+                    >
+                      Delete account
+                    </button>}
+              </td>
+            )}
             <td>{account.createdAt ? new Date(account.createdAt).toLocaleDateString() : '—'}</td>
           </tr>
         ))}</tbody>
       </table></div>
       {!users.length && <p>No user accounts found.</p>}
     </div>
+  )
+}
+
+function PasswordResetEditor({ user, onSave }) {
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+
+  async function submit(event) {
+    event.preventDefault()
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
+    const newPassword = form.get('newPassword')
+    if (newPassword !== form.get('confirmPassword')) {
+      setError('The temporary passwords do not match.')
+      setNotice('')
+      return
+    }
+    setSaving(true)
+    setError('')
+    setNotice('')
+    try {
+      const saved = await onSave(user.id, newPassword)
+      if (saved) {
+        formElement.reset()
+        setNotice('Temporary password set; change required at sign-in.')
+      }
+    } catch (requestError) {
+      setError(requestError.message || 'Password could not be changed.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  return (
+    <form className="admin-password-reset" onSubmit={submit}>
+      <input name="newPassword" type="password" minLength="12" maxLength="128" autoComplete="new-password" placeholder="Temporary password" required aria-label={`Temporary password for ${user.fullName}`} />
+      <input name="confirmPassword" type="password" minLength="12" maxLength="128" autoComplete="new-password" placeholder="Confirm password" required aria-label={`Confirm temporary password for ${user.fullName}`} />
+      <button className="admin-button admin-button--small" disabled={saving}>{saving ? 'Saving…' : 'Set password'}</button>
+      {error && <small className="admin-message--error" role="alert">{error}</small>}
+      {notice && <small role="status">{notice}</small>}
+    </form>
   )
 }
 

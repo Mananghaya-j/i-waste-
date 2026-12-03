@@ -51,17 +51,16 @@ test('cooking oil pickup requires a positive quantity', () => {
   assert.equal(result.success, false)
 })
 
-test('private-land tree requests require accepted instructions and a bounded description', () => {
+test('private-land tree requests accept missing documents and default the instruction flag', () => {
   const result = treeSchema.safeParse({
     contactNumber: '09171234567',
     location: 'Rizal Street, Barangay Central',
     landClassification: 'PRIVATE',
     requestType: 'PRUNING',
     hazardDescription: 'Branches are touching the overhead power line.',
-    instructionsAccepted: 'true',
   })
   assert.equal(result.success, true)
-  assert.equal(result.data.instructionsAccepted, true)
+  assert.equal(result.data.instructionsAccepted, false)
 })
 
 test('anonymous environmental reports do not require reporter contact details', () => {

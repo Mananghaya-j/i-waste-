@@ -237,6 +237,7 @@ function LoginForm({ modal = false }) {
       footer={<>New to i-WASTE? <Link to="/register" state={modalLinkState}>Create an account</Link></>}
     >
       <SessionNotice status={status} error={sessionError} />
+      {location.state?.passwordChanged && <p className="auth-session-note" role="status">Password changed. Sign in with your new password.</p>}
       <form className="auth-form" onSubmit={submit}>
         <div className="auth-field">
           <label htmlFor="login-email">Email address</label>

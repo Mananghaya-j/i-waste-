@@ -15,6 +15,21 @@ const configurations = {
 
 const detailInclude = { attachments: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true, purpose: true, createdAt: true } } }
 
+async function addAssignedPersonnel(kind, records, client = prisma) {
+  if (!records.length) return records
+  const assignments = await client.requestPersonnelAssignment.findMany({
+    where: { requestKind: kind, requestId: { in: records.map(({ id }) => id) } },
+    include: { personnel: { select: { id: true, fullName: true, position: true, isActive: true } } },
+  })
+  const byRequest = new Map()
+  for (const assignment of assignments) {
+    const assigned = byRequest.get(assignment.requestId) || []
+    assigned.push(assignment.personnel)
+    byRequest.set(assignment.requestId, assigned)
+  }
+  return records.map((record) => ({ ...record, assignedPersonnel: byRequest.get(record.id) || [] }))
+}
+
 function publicTracking(record) {
   return {
     referenceNo: record.referenceNo,
@@ -27,10 +42,6 @@ function publicTracking(record) {
 
 export async function createRequest(kind, input, req, files = []) {
   const config = configurations[kind]
-  if (kind === 'tree' && input.landClassification === 'PRIVATE' &&
-    !input.denrDocumentReference && !files.some((file) => file.fieldname === 'denrDocument')) {
-    throw new AppError(400, 'DENR approval or Certificate of No Objection is required for private land.', 'DENR_DOCUMENT_REQUIRED')
-  }
 
   const persisted = await persistFiles(files)
   try {
@@ -101,8 +112,7 @@ export async function listRequests(kind, req) {
   const { skip, take, page, limit } = pagination(req.query)
   const where = {}
   if (req.query.status) where.status = req.query.status
-  const managementPermission = kind === 'environmental' ? 'reports:manage' : 'requests:manage'
-  const canManage = req.user.role !== 'SUPER_ADMIN' && req.user.permissions.includes(managementPermission)
+  const canManage = ['ADMIN', 'SUPER_ADMIN'].includes(req.user.role)
   if (!canManage) where.requesterId = req.user.id
   const [data, total] = await prisma.$transaction([
     prisma[config.model].findMany({
@@ -115,7 +125,7 @@ export async function listRequests(kind, req) {
     }),
     prisma[config.model].count({ where }),
   ])
-  return paginated(data, total, page, limit)
+  return paginated(await addAssignedPersonnel(kind, data), total, page, limit)
 }
 
 export async function trackRequest(kind, referenceNo) {
@@ -171,6 +181,24 @@ export async function updateRequestStatus(kind, id, input, req, files = []) {
     })
     if (!investigator) throw new AppError(400, 'Investigator must be an active admin.', 'INVALID_ASSIGNMENT')
   }
+  const existingPersonnelIds = input.assignedPersonnelIds === undefined
+    ? []
+    : (await prisma.requestPersonnelAssignment.findMany({
+      where: { requestKind: kind, requestId: id },
+      select: { personnelId: true },
+    })).map(({ personnelId }) => personnelId)
+  if (input.assignedPersonnelIds?.length) {
+    const allowedPersonnel = await prisma.personnel.findMany({
+      where: {
+        id: { in: input.assignedPersonnelIds },
+        OR: [{ isActive: true }, { id: { in: existingPersonnelIds } }],
+      },
+      select: { id: true },
+    })
+    if (allowedPersonnel.length !== input.assignedPersonnelIds.length) {
+      throw new AppError(400, 'Choose active personnel or keep an existing assignment.', 'INVALID_ASSIGNMENT')
+    }
+  }
   if (nextStatus === 'COMPLETED' && kind === 'environmental') {
     const assignedInvestigatorId = input.assignedInvestigatorId || current.assignedInvestigatorId
     const activeInvestigator = assignedInvestigatorId && await prisma.user.findFirst({
@@ -206,7 +234,9 @@ export async function updateRequestStatus(kind, id, input, req, files = []) {
       const updateData = {
         status: nextStatus,
         adminNotes: input.adminNotes,
-        ...(['pickup', 'recyclables'].includes(kind) && input.assignedTruckId ? { assignedTruckId: input.assignedTruckId } : {}),
+        ...(['pickup', 'recyclables'].includes(kind) && input.assignedTruckId !== undefined
+          ? { assignedTruckId: input.assignedTruckId }
+          : {}),
         ...(kind === 'environmental' && input.investigationNotes ? { investigationNotes: input.investigationNotes } : {}),
         ...(kind === 'environmental' && input.assignedInvestigatorId !== undefined ? { assignedInvestigatorId: input.assignedInvestigatorId } : {}),
         ...(kind === 'pickup' && input.measuredWasteKg !== undefined ? {
@@ -218,10 +248,23 @@ export async function updateRequestStatus(kind, id, input, req, files = []) {
         ...(nextStatus === 'COMPLETED' && current.status !== 'COMPLETED' && ['pickup', 'recyclables'].includes(kind) ? { completedAt: new Date() } : {}),
       }
       const updated = await tx[config.model].updateMany({
-        where: { id, status: current.status },
+        where: { id, status: current.status, updatedAt: current.updatedAt },
         data: updateData,
       })
       if (updated.count !== 1) throw new AppError(409, 'Request was changed by another administrator. Reload and retry.', 'REQUEST_CHANGED')
+      if (input.assignedPersonnelIds !== undefined) {
+        await tx.requestPersonnelAssignment.deleteMany({ where: { requestKind: kind, requestId: id } })
+        if (input.assignedPersonnelIds.length) {
+          await tx.requestPersonnelAssignment.createMany({
+            data: input.assignedPersonnelIds.map((personnelId) => ({
+              requestKind: kind,
+              requestId: id,
+              personnelId,
+              assignedById: req.user.id,
+            })),
+          })
+        }
+      }
       if (persisted.length) {
         await tx.attachment.createMany({
           data: persisted.map((file) => ({
@@ -231,7 +274,8 @@ export async function updateRequestStatus(kind, id, input, req, files = []) {
           })),
         })
       }
-      const record = await tx[config.model].findUnique({ where: { id }, include: detailInclude })
+      const updatedRecord = await tx[config.model].findUnique({ where: { id }, include: detailInclude })
+      const [record] = await addAssignedPersonnel(kind, [updatedRecord], tx)
       if (current.status !== nextStatus) {
         await tx.requestStatusHistory.create({
           data: {
@@ -244,7 +288,11 @@ export async function updateRequestStatus(kind, id, input, req, files = []) {
         })
       }
       await writeAudit(tx, req, {
-        action: kind === 'environmental' && input.assignedInvestigatorId !== undefined ? 'REPORT_UPDATED' : 'REQUEST_STATUS_UPDATED',
+        action: input.assignedPersonnelIds !== undefined
+          ? 'REQUEST_DISPATCH_UPDATED'
+          : kind === 'environmental' && input.assignedInvestigatorId !== undefined
+            ? 'REPORT_UPDATED'
+            : 'REQUEST_STATUS_UPDATED',
         entityType: config.entityType,
         entityId: id,
         metadata: {
@@ -252,9 +300,10 @@ export async function updateRequestStatus(kind, id, input, req, files = []) {
           to: nextStatus,
           referenceNo: current.referenceNo,
           ...(input.assignedInvestigatorId !== undefined ? { assignedInvestigatorId: input.assignedInvestigatorId } : {}),
+          ...(input.assignedPersonnelIds !== undefined ? { assignedPersonnelIds: input.assignedPersonnelIds } : {}),
         },
       })
-      if (current.requesterId) {
+      if (current.requesterId && current.status !== nextStatus) {
         await tx.notification.create({
           data: {
             userId: current.requesterId,

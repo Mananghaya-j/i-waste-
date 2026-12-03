@@ -3,18 +3,68 @@ import { prisma } from '../database/prisma.js'
 import { writeAudit } from '../utils/audit.js'
 import { notFound, AppError } from '../utils/errors.js'
 import { pagination, paginated } from '../utils/pagination.js'
+import { removeFiles } from '../utils/attachments.js'
 
 export const ADMIN_PERMISSIONS = ['requests:manage', 'requests:update_status', 'reports:manage', 'announcements:manage']
 const userSelect = { id: true, fullName: true, email: true, contactNumber: true, role: true, status: true, permissions: true, createdAt: true }
 
 export async function listRoleUsers(req) {
   const { skip, take, page, limit } = pagination(req.query)
-  const roleUserSelect = { id: true, fullName: true, email: true, role: true, status: true, createdAt: true }
+  const roleUserSelect = {
+    id: true,
+    fullName: true,
+    email: true,
+    role: true,
+    status: true,
+    passwordChangeRequired: true,
+    createdAt: true,
+  }
   const [data, total] = await prisma.$transaction([
     prisma.user.findMany({ skip, take, orderBy: { createdAt: 'desc' }, select: roleUserSelect }),
     prisma.user.count(),
   ])
   return paginated(data, total, page, limit)
+}
+
+export async function listPersonnel() {
+  return prisma.personnel.findMany({
+    orderBy: [{ isActive: 'desc' }, { fullName: 'asc' }],
+    select: { id: true, fullName: true, position: true, isActive: true, createdAt: true },
+  })
+}
+
+export async function createPersonnel(input, req) {
+  return prisma.$transaction(async (tx) => {
+    const personnel = await tx.personnel.create({
+      data: { ...input, createdById: req.user.id },
+      select: { id: true, fullName: true, position: true, isActive: true, createdAt: true },
+    })
+    await writeAudit(tx, req, {
+      action: 'PERSONNEL_CREATED',
+      entityType: 'Personnel',
+      entityId: personnel.id,
+    })
+    return personnel
+  })
+}
+
+export async function updatePersonnel(id, input, req) {
+  const current = await prisma.personnel.findUnique({ where: { id }, select: { id: true } })
+  if (!current) throw notFound('Personnel record not found.')
+  return prisma.$transaction(async (tx) => {
+    const personnel = await tx.personnel.update({
+      where: { id },
+      data: input,
+      select: { id: true, fullName: true, position: true, isActive: true, createdAt: true },
+    })
+    await writeAudit(tx, req, {
+      action: 'PERSONNEL_UPDATED',
+      entityType: 'Personnel',
+      entityId: id,
+      metadata: { fields: Object.keys(input) },
+    })
+    return personnel
+  })
 }
 
 export async function listInvestigators() {
@@ -36,7 +86,7 @@ export async function updateUserRole(id, role, req) {
 
     const user = await tx.user.update({
       where: { id },
-      data: { role, permissions: role === 'ADMIN' ? ADMIN_PERMISSIONS : [] },
+      data: { role, permissions: role === 'ADMIN' ? ADMIN_PERMISSIONS : [], tokenVersion: { increment: 1 } },
       select: userSelect,
     })
     if (role === 'RESIDENT') {
@@ -57,6 +107,86 @@ export async function updateUserRole(id, role, req) {
     })
     return user
   }, { isolationLevel: 'Serializable' })
+}
+
+export async function setTemporaryPassword(id, input, req) {
+  if (id === req.user.id) {
+    throw new AppError(409, 'Use your own password settings to change your password.', 'SELF_PASSWORD_RESET')
+  }
+  const passwordHash = await bcrypt.hash(input.newPassword, 12)
+  return prisma.$transaction(async (tx) => {
+    const current = await tx.user.findUnique({
+      where: { id },
+      select: { id: true, role: true, fullName: true, email: true },
+    })
+    if (!current) throw notFound('User account not found.')
+    if (current.role === 'SUPER_ADMIN') {
+      throw new AppError(409, 'Super-admin passwords cannot be changed through user management.', 'PROTECTED_ACCOUNT')
+    }
+
+    await tx.user.update({
+      where: { id },
+      data: {
+        passwordHash,
+        passwordChangeRequired: true,
+        tokenVersion: { increment: 1 },
+        failedLoginAttempts: 0,
+        lockedUntil: null,
+      },
+    })
+    const now = new Date()
+    await tx.refreshToken.updateMany({ where: { userId: id, revokedAt: null }, data: { revokedAt: now } })
+    await tx.passwordResetToken.updateMany({ where: { userId: id, usedAt: null }, data: { usedAt: now } })
+    await writeAudit(tx, req, {
+      action: 'USER_TEMPORARY_PASSWORD_SET',
+      entityType: 'User',
+      entityId: id,
+      metadata: { passwordChangeRequired: true },
+    })
+    return { id: current.id, fullName: current.fullName, email: current.email, passwordChangeRequired: true }
+  })
+}
+
+export async function deleteUser(id, req) {
+  if (id === req.user.id) {
+    throw new AppError(409, 'You cannot delete your own account.', 'SELF_ACCOUNT_DELETE')
+  }
+
+  let profilePhotoStorageKey
+  await prisma.$transaction(async (tx) => {
+    const current = await tx.user.findUnique({
+      where: { id },
+      select: { id: true, role: true, profilePhotoStorageKey: true },
+    })
+    if (!current) throw notFound('User account not found.')
+    if (current.role === 'SUPER_ADMIN') {
+      throw new AppError(409, 'Super-admin accounts are protected from deletion.', 'PROTECTED_ACCOUNT')
+    }
+
+    const [tripCount, announcementCount, junkshopReportCount] = await Promise.all([
+      tx.tripTicket.count({ where: { createdById: id } }),
+      tx.announcement.count({ where: { createdById: id } }),
+      tx.junkshopMonthlyReport.count({ where: { createdById: id } }),
+    ])
+    if (tripCount || announcementCount || junkshopReportCount) {
+      throw new AppError(
+        409,
+        'This account has authored operational records and cannot be deleted. Deactivate it by changing its status instead.',
+        'ACCOUNT_HAS_AUTHORED_RECORDS',
+      )
+    }
+
+    profilePhotoStorageKey = current.profilePhotoStorageKey
+    await tx.user.delete({ where: { id } })
+    await writeAudit(tx, req, {
+      action: 'USER_DELETED',
+      entityType: 'User',
+      entityId: id,
+      metadata: { role: current.role },
+    })
+  }, { isolationLevel: 'Serializable' })
+
+  if (profilePhotoStorageKey) await removeFiles([{ storageKey: profilePhotoStorageKey }])
 }
 
 export async function listAdmins(req) {

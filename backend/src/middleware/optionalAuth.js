@@ -14,8 +14,14 @@ export async function optionalAuth(req, res, next) {
   } catch {
     return next(new AppError(401, 'Invalid or expired access token.', 'INVALID_TOKEN'))
   }
-  const user = await prisma.user.findUnique({ where: { id: payload.sub }, select: { id: true, role: true, status: true } })
+  const user = await prisma.user.findUnique({
+    where: { id: payload.sub },
+    select: { id: true, role: true, status: true, tokenVersion: true },
+  })
   if (!user || user.status !== 'ACTIVE') return next(new AppError(401, 'Authentication required.', 'UNAUTHENTICATED'))
+  if ((payload.tokenVersion ?? 0) !== user.tokenVersion) {
+    return next(new AppError(401, 'This session is no longer valid. Sign in again.', 'INVALID_TOKEN'))
+  }
   req.user = user
   return next()
 }

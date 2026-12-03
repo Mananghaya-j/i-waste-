@@ -1,7 +1,18 @@
 import { prisma } from '../database/prisma.js'
 import { writeAudit } from '../utils/audit.js'
-import { notFound } from '../utils/errors.js'
+import { persistFiles, removeFiles } from '../utils/attachments.js'
+import { AppError, notFound } from '../utils/errors.js'
 import { pagination, paginated } from '../utils/pagination.js'
+
+const imageSelect = { id: true, mimeType: true }
+
+async function persistAnnouncementImage(file) {
+  if (!file) return []
+  if (file.size > 5 * 1024 * 1024) {
+    throw new AppError(400, 'Event images must be 5 MB or smaller.', 'ANNOUNCEMENT_IMAGE_TOO_LARGE')
+  }
+  return persistFiles([file])
+}
 
 export async function listPublicAnnouncements(req) {
   const announcements = await prisma.announcement.findMany({
@@ -16,6 +27,7 @@ export async function listPublicAnnouncements(req) {
       publishedAt: true,
       startsAt: true,
       location: true,
+      image: { select: imageSelect },
       _count: { select: { rsvps: true } },
       ...(req.user ? { rsvps: { where: { userId: req.user.id }, select: { id: true } } } : {}),
     },
@@ -30,42 +42,86 @@ export async function listPublicAnnouncements(req) {
 export async function listAnnouncements(req) {
   const { skip, take, page, limit } = pagination(req.query)
   const [data, total] = await prisma.$transaction([
-    prisma.announcement.findMany({ skip, take, orderBy: { createdAt: 'desc' }, include: { _count: { select: { rsvps: true } } } }),
+    prisma.announcement.findMany({
+      skip,
+      take,
+      orderBy: { createdAt: 'desc' },
+      include: { image: { select: imageSelect }, _count: { select: { rsvps: true } } },
+    }),
     prisma.announcement.count(),
   ])
   return paginated(data, total, page, limit)
 }
 
-export async function createAnnouncement(input, req) {
-  return prisma.$transaction(async (tx) => {
-    const announcement = await tx.announcement.create({
-      data: { ...input, createdById: req.user.id },
+export async function createAnnouncement(input, req, image) {
+  const persisted = await persistAnnouncementImage(image)
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const announcement = await tx.announcement.create({
+        data: { ...input, createdById: req.user.id },
+      })
+      if (persisted[0]) {
+        await tx.attachment.create({
+          data: { ...persisted[0], uploadedById: req.user.id, announcementId: announcement.id },
+        })
+      }
+      await writeAudit(tx, req, {
+        action: 'ANNOUNCEMENT_CREATED',
+        entityType: 'Announcement',
+        entityId: announcement.id,
+      })
+      return tx.announcement.findUnique({
+        where: { id: announcement.id },
+        include: { image: { select: imageSelect } },
+      })
     })
-    await writeAudit(tx, req, {
-      action: 'ANNOUNCEMENT_CREATED',
-      entityType: 'Announcement',
-      entityId: announcement.id,
-    })
-    return announcement
-  })
+  } catch (error) {
+    await removeFiles(persisted)
+    throw error
+  }
 }
 
-export async function updateAnnouncement(id, input, req) {
-  const current = await prisma.announcement.findUnique({ where: { id }, select: { id: true } })
-  if (!current) throw notFound('Announcement not found.')
-  return prisma.$transaction(async (tx) => {
-    const announcement = await tx.announcement.update({ where: { id }, data: input })
-    await writeAudit(tx, req, {
-      action: 'ANNOUNCEMENT_UPDATED',
-      entityType: 'Announcement',
-      entityId: id,
-    })
-    return announcement
+export async function updateAnnouncement(id, input, req, image) {
+  const current = await prisma.announcement.findUnique({
+    where: { id },
+    include: { image: { select: { storageKey: true } } },
   })
+  if (!current) throw notFound('Announcement not found.')
+  const persisted = await persistAnnouncementImage(image)
+  let announcement
+  try {
+    announcement = await prisma.$transaction(async (tx) => {
+      if (persisted[0]) {
+        await tx.attachment.deleteMany({ where: { announcementId: id } })
+        await tx.attachment.create({
+          data: { ...persisted[0], uploadedById: req.user.id, announcementId: id },
+        })
+      }
+      const updated = await tx.announcement.update({
+        where: { id },
+        data: input,
+        include: { image: { select: imageSelect } },
+      })
+      await writeAudit(tx, req, {
+        action: 'ANNOUNCEMENT_UPDATED',
+        entityType: 'Announcement',
+        entityId: id,
+      })
+      return updated
+    })
+  } catch (error) {
+    await removeFiles(persisted)
+    throw error
+  }
+  if (persisted[0] && current.image) await removeFiles([current.image])
+  return announcement
 }
 
 export async function deleteAnnouncement(id, req) {
-  const current = await prisma.announcement.findUnique({ where: { id }, select: { id: true } })
+  const current = await prisma.announcement.findUnique({
+    where: { id },
+    include: { image: { select: { storageKey: true } } },
+  })
   if (!current) throw notFound('Announcement not found.')
   await prisma.$transaction(async (tx) => {
     await tx.announcement.delete({ where: { id } })
@@ -75,6 +131,7 @@ export async function deleteAnnouncement(id, req) {
       entityId: id,
     })
   })
+  if (current.image) await removeFiles([current.image])
 }
 
 export async function rsvpCommunityEvent(id, req) {

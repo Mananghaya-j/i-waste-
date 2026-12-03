@@ -14,6 +14,7 @@ export async function download(req, res, next) {
       environmentalReport: { select: { requesterId: true, anonymous: true } },
       recyclablesRequest: { select: { requesterId: true } },
       junkshopReport: { select: { id: true } },
+      announcement: { select: { publishedAt: true } },
     },
   })
   if (!attachment) throw notFound('Attachment not found.')
@@ -22,18 +23,28 @@ export async function download(req, res, next) {
     || attachment.waterwayRequest?.requesterId
     || attachment.environmentalReport?.requesterId
     || attachment.recyclablesRequest?.requesterId
-  const reportAttachment = Boolean(attachment.environmentalReport || attachment.junkshopReport)
-  const permission = reportAttachment ? 'reports:manage' : 'requests:manage'
-  const administratorAccess = req.user.role === 'SUPER_ADMIN' && reportAttachment ||
-    req.user.role === 'ADMIN' && req.user.permissions.includes(permission)
-  if (!administratorAccess && ownerId !== req.user.id) {
+  const isPublicAnnouncementImage = attachment.mimeType.startsWith('image/') &&
+    attachment.announcement?.publishedAt && attachment.announcement.publishedAt <= new Date()
+  const administratorAccess = ['ADMIN', 'SUPER_ADMIN'].includes(req.user?.role)
+  const ownerAccess = Boolean(req.user && ownerId && ownerId === req.user.id)
+  if (!isPublicAnnouncementImage && !administratorAccess && !ownerAccess) {
     throw new AppError(403, 'You cannot access this attachment.', 'FORBIDDEN')
+  }
+
+  const filePath = path.join(uploadDirectory, path.basename(attachment.storageKey))
+  if (isPublicAnnouncementImage) {
+    res.set({ 'Cache-Control': 'public, max-age=60', 'X-Content-Type-Options': 'nosniff' })
+    res.type(attachment.mimeType)
+    res.sendFile(filePath, (error) => {
+      if (error && !res.headersSent) next(error)
+    })
+    return
   }
 
   await prisma.$transaction(async (tx) => {
     await writeAudit(tx, req, { action: 'ATTACHMENT_DOWNLOADED', entityType: 'Attachment', entityId: attachment.id })
   })
-  const filePath = path.join(uploadDirectory, path.basename(attachment.storageKey))
+  res.set('Cache-Control', 'private, no-store')
   res.download(filePath, attachment.originalName, (error) => {
     if (error && !res.headersSent) next(error)
   })

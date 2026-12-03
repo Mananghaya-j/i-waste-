@@ -1,4 +1,4 @@
-import { exportReport as exportReportData, monthlyVolumeReport } from '../services/reportService.js'
+import { exportReport as exportReportData, monthlyVolumeReport, requestAnalytics } from '../services/reportService.js'
 
 export async function exportReport(req, res) {
   const { type, format, from, to, month, truckId, household } = req.query
@@ -15,4 +15,8 @@ export async function exportReport(req, res) {
 
 export async function volumes(req, res) {
   res.json({ data: await monthlyVolumeReport(req.query) })
+}
+
+export async function analytics(req, res) {
+  res.json({ data: await requestAnalytics(req.query.period) })
 }

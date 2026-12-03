@@ -63,6 +63,7 @@ export default function EnvironmentalReportsPage() {
       module="COMPLAINTS & ENVIRONMENTAL REPORTS"
       title="Report an environmental concern"
       description="Report illegal dumping or a missed garbage collection. Your report receives a reference number for status tracking."
+      showModuleTabs={false}
     >
       {request ? (
         <ServiceSuccess

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { requirePermissionOrSuperAdmin } from '../src/middleware/auth.js'
+import { requireAdminOrSuperAdmin } from '../src/middleware/auth.js'
 import { calculateLandfillKg, summarizeJunkshopReports } from '../src/services/reportService.js'
 import { junkshopReportSchema, junkshopSchema } from '../src/validations/junkshop.js'
 
@@ -72,8 +72,8 @@ test('landfill disposal subtracts recyclable weight and flags unreconciled exces
   })
 })
 
-test('report authorization admits permitted admins and super-admins but denies other roles', () => {
-  const middleware = requirePermissionOrSuperAdmin('reports:manage')
+test('report authorization admits admins and super-admins but denies other roles', () => {
+  const middleware = requireAdminOrSuperAdmin()
   const check = (user) => {
     let error
     let continued = false
@@ -84,8 +84,7 @@ test('report authorization admits permitted admins and super-admins but denies o
     return { error, continued }
   }
 
-  assert.equal(check({ role: 'ADMIN', permissions: ['reports:manage'] }).continued, true)
+  assert.equal(check({ role: 'ADMIN', permissions: [] }).continued, true)
   assert.equal(check({ role: 'SUPER_ADMIN', permissions: [] }).continued, true)
-  assert.equal(check({ role: 'ADMIN', permissions: [] }).error.status, 403)
   assert.equal(check({ role: 'RESIDENT', permissions: ['reports:manage'] }).error.status, 403)
 })

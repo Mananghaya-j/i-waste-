@@ -35,7 +35,7 @@ export const treeSchema = z.object({
   treeType: z.string().trim().max(80).optional(),
   hazardDescription: z.string().trim().min(8).max(1000),
   denrDocumentReference: z.string().trim().max(160).optional(),
-  instructionsAccepted: z.enum(['true', 'false']).transform((value) => value === 'true'),
+  instructionsAccepted: z.enum(['true', 'false']).optional().default('false').transform((value) => value === 'true'),
 }).strict()
 
 export const waterwaySchema = z.object({
@@ -73,14 +73,27 @@ export const recyclablesSchema = z.object({
 export const statusUpdateSchema = z.object({
   status: requestStatus,
   adminNotes: z.string().trim().max(1000).optional(),
-  assignedTruckId: z.string().uuid().optional(),
-  assignedInvestigatorId: z.string().uuid().nullable().optional(),
+  assignedTruckId: z.preprocess(
+    (value) => value === '' ? null : value,
+    z.string().uuid().nullable().optional(),
+  ),
+  assignedInvestigatorId: z.preprocess(
+    (value) => value === '' ? null : value,
+    z.string().uuid().nullable().optional(),
+  ),
+  assignedPersonnelIds: z.preprocess(
+    (value) => typeof value === 'string' ? value ? value.split(',') : [] : value,
+    z.array(z.string().uuid()).max(20).optional(),
+  ),
   investigationNotes: z.string().trim().max(1500).optional(),
   measuredWasteKg: z.coerce.number().min(0).max(100000).optional(),
   measuredRecyclablesKg: z.coerce.number().min(0).max(100000).optional(),
   measuredCompostKg: z.coerce.number().min(0).max(100000).optional(),
   actualCollectedKg: z.coerce.number().min(0).max(100000).optional(),
 }).strict().superRefine((value, ctx) => {
+  if (value.assignedPersonnelIds && new Set(value.assignedPersonnelIds).size !== value.assignedPersonnelIds.length) {
+    ctx.addIssue({ code: 'custom', path: ['assignedPersonnelIds'], message: 'A person can only be assigned once.' })
+  }
   if (value.measuredRecyclablesKg !== undefined && value.measuredCompostKg !== undefined &&
     value.measuredWasteKg !== undefined && value.measuredRecyclablesKg + value.measuredCompostKg > value.measuredWasteKg) {
     ctx.addIssue({ code: 'custom', path: ['measuredWasteKg'], message: 'Recyclable and compost weights cannot exceed total collected weight.' })

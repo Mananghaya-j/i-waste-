@@ -9,11 +9,11 @@ export async function list(req, res) {
 }
 
 export async function create(req, res) {
-  res.status(201).json({ data: await announcementService.createAnnouncement(req.body, req) })
+  res.status(201).json({ data: await announcementService.createAnnouncement(req.body, req, req.file) })
 }
 
 export async function update(req, res) {
-  res.json({ data: await announcementService.updateAnnouncement(req.params.id, req.body, req) })
+  res.json({ data: await announcementService.updateAnnouncement(req.params.id, req.body, req, req.file) })
 }
 
 export async function remove(req, res) {

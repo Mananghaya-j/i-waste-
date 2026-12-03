@@ -11,7 +11,7 @@ import { hasAccountLockout, isAccountLocked } from '../utils/authPolicy.js'
 import { persistFiles, removeFiles, uploadDirectory } from '../utils/attachments.js'
 
 const hashToken = (token) => createHash('sha256').update(token).digest('hex')
-const publicUser = ({ id, fullName, email, contactNumber, role, permissions = [], profilePhotoStorageKey }) => ({
+const publicUser = ({ id, fullName, email, contactNumber, role, permissions = [], profilePhotoStorageKey, passwordChangeRequired = false }) => ({
   id,
   fullName,
   email,
@@ -19,13 +19,14 @@ const publicUser = ({ id, fullName, email, contactNumber, role, permissions = []
   role,
   permissions: role === 'ADMIN' ? permissions : [],
   profilePhotoAvailable: Boolean(profilePhotoStorageKey),
+  passwordChangeRequired,
 })
 const failedLoginLimit = 5
 const lockoutDurationMs = 15 * 60 * 1000
 const dummyPasswordHash = bcrypt.hash(randomToken(), 12)
 
 function createAccessToken(user) {
-  return jwt.sign({ role: user.role }, env.JWT_ACCESS_SECRET, {
+  return jwt.sign({ role: user.role, tokenVersion: user.tokenVersion ?? 0 }, env.JWT_ACCESS_SECRET, {
     subject: user.id,
     expiresIn: env.JWT_ACCESS_TTL,
     algorithm: 'HS256',
@@ -186,8 +187,12 @@ export async function changePassword(userId, input, req) {
   }
   const passwordHash = await bcrypt.hash(input.newPassword, 12)
   await prisma.$transaction(async (tx) => {
-    await tx.user.update({ where: { id: userId }, data: { passwordHash } })
+    await tx.user.update({
+      where: { id: userId },
+      data: { passwordHash, passwordChangeRequired: false, tokenVersion: { increment: 1 } },
+    })
     await tx.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } })
+    await tx.passwordResetToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: new Date() } })
     await writeAudit(tx, req, { actorId: userId, action: 'PASSWORD_CHANGED', entityType: 'User', entityId: userId })
   })
 }
@@ -237,6 +242,7 @@ const profileSelect = {
   role: true,
   permissions: true,
   profilePhotoStorageKey: true,
+  passwordChangeRequired: true,
 }
 
 export async function getProfile(userId) {

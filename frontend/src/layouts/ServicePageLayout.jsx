@@ -9,29 +9,35 @@ const SERVICE_MODULES = [
 
 const REQUEST_STATUSES = ['Submitted', 'Under Review', 'Scheduled', 'In Progress', 'Completed']
 
-export default function ServicePageLayout({ module, title, description, children }) {
+export default function ServicePageLayout({ module, title, description, children, hub = false, showModuleTabs = true }) {
   return (
     <div className="service-app">
       <SiteNavbar />
       <main className="service-main">
-        <section className="service-intro">
-          <p className="service-overline">
-            RESIDENT ENVIRONMENTAL SERVICES{module && <> <span>·</span> {module}</>}
-          </p>
-          <h1>{title}</h1>
-          <p>{description}</p>
-        </section>
-        <nav className="service-module-tabs" aria-label="Resident services">
-          {SERVICE_MODULES.map((item) => (
-            <NavLink
-              key={item.to}
-              to={item.to}
-              className={({ isActive }) => `service-module-tab${isActive ? ' service-module-tab--active' : ''}`}
-            >
-              <strong>{item.label}</strong>
-            </NavLink>
-          ))}
-        </nav>
+        {!hub && (
+          <>
+            <section className="service-intro">
+              <p className="service-overline">
+                RESIDENT ENVIRONMENTAL SERVICES{module && <> <span>·</span> {module}</>}
+              </p>
+              <h1>{title}</h1>
+              <p>{description}</p>
+            </section>
+            {showModuleTabs && (
+              <nav className="service-module-tabs" aria-label="Resident services">
+                {SERVICE_MODULES.map((item) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    className={({ isActive }) => `service-module-tab${isActive ? ' service-module-tab--active' : ''}`}
+                  >
+                    <strong>{item.label}</strong>
+                  </NavLink>
+                ))}
+              </nav>
+            )}
+          </>
+        )}
         <div className="service-page-content">{children}</div>
       </main>
     </div>

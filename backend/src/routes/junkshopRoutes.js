@@ -1,12 +1,12 @@
 import { Router } from 'express'
 import * as controller from '../controllers/junkshopController.js'
-import { authenticate, requirePermissionOrSuperAdmin } from '../middleware/auth.js'
+import { authenticate, requireAdminOrSuperAdmin } from '../middleware/auth.js'
 import { upload, validateFileSignatures } from '../middleware/upload.js'
 import { validate } from '../middleware/validate.js'
 import { paginationSchema } from '../utils/pagination.js'
 import { junkshopReportSchema, junkshopSchema } from '../validations/junkshop.js'
 
-const access = [authenticate, requirePermissionOrSuperAdmin('reports:manage')]
+const access = [authenticate, requireAdminOrSuperAdmin()]
 const shops = Router()
 shops.get('/', ...access, controller.listJunkshops)
 shops.post('/', ...access, validate({ body: junkshopSchema }), controller.createJunkshop)

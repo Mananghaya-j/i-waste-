@@ -15,6 +15,10 @@ export function setAccessToken(token) {
   accessToken = token
 }
 
+export function publicAssetUrl(path) {
+  return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`
+}
+
 async function request(path, { method = 'POST', body, authenticated = false, responseType = 'json' } = {}) {
   const headers = {}
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData

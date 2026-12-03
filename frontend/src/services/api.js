@@ -5,7 +5,7 @@ import {
   validateTreeMaintenanceRequest,
   validateWaterwayCleaningRequest,
 } from '../utils/validation.js'
-import { authenticatedRequest, publicMultipartRequest, publicRequest } from './authApi.js'
+import { authenticatedRequest, publicAssetUrl, publicMultipartRequest, publicRequest } from './authApi.js'
 
 const delay = (duration = 180) => new Promise((resolve) => setTimeout(resolve, duration))
 
@@ -37,7 +37,10 @@ export async function getDashboardData() {
 
 export async function getCommunityContent() {
   const response = await publicRequest('/announcements')
-  return response.data
+  return response.data.map((item) => ({
+    ...item,
+    imageUrl: item.image ? publicAssetUrl(`/attachments/${item.image.id}`) : null,
+  }))
 }
 
 export async function createEnvironmentalReport(input) {
@@ -111,7 +114,6 @@ export async function createTreeMaintenanceRequest(input) {
   if (fields.treeType) body.append('treeType', fields.treeType)
   body.append('hazardDescription', fields.hazardDescription)
   if (fields.denrDocumentReference) body.append('denrDocumentReference', fields.denrDocumentReference)
-  body.append('instructionsAccepted', String(fields.instructionsAccepted))
   body.append('photo', photo)
   if (denrDocument) body.append('denrDocument', denrDocument)
   const response = await publicMultipartRequest('/tree-requests', body)

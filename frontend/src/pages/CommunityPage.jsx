@@ -3,6 +3,8 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import SiteNavbar from '../components/SiteNavbar.jsx'
 import { useAuth } from '../hooks/useAuth.js'
 import { getCommunityContent, joinCommunityEvent } from '../services/api.js'
+import managementLogo from '../assets/managementLogo.jpg'
+import { getUpcomingWeekItems } from '../utils/communityUpcoming.js'
 import '../styles/community.css'
 
 const announcements = new Set(['GREETING', 'ANNOUNCEMENT'])
@@ -13,9 +15,17 @@ const resourceCategories = [
   { key: 'BARANGAY_ORDINANCE', label: 'Barangay ordinances' },
   { key: 'RA_9003', label: 'RA 9003' },
 ]
+function formatDateTime(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  return Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleString(undefined, { year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+}
 
-function formatDate(value) {
-  return value ? new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }) : ''
+function getFeedTimestamp(item) {
+  const timestamp = new Date(item.publishedAt ?? item.startsAt ?? 0).getTime()
+  return Number.isNaN(timestamp) ? 0 : timestamp
 }
 
 function scrollToSection(id) {
@@ -30,8 +40,6 @@ function CommunityPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [joining, setJoining] = useState('')
-  const [eventIndex, setEventIndex] = useState(0)
-  const [openAnnouncement, setOpenAnnouncement] = useState('')
   const [docFilter, setDocFilter] = useState('ALL')
   const [activeContent, setActiveContent] = useState('')
 
@@ -57,14 +65,11 @@ function CommunityPage() {
     () => (docFilter === 'ALL' ? documents : documents.filter((item) => item.category === docFilter)),
     [documents, docFilter],
   )
-
-  const activeIndex = events.length ? Math.min(eventIndex, events.length - 1) : 0
-  const currentEvent = events.length ? events[activeIndex] : null
-
-  function stepEvent(direction) {
-    if (!events.length) return
-    setEventIndex((index) => (index + direction + events.length) % events.length)
-  }
+  const feedItems = useMemo(() => [
+    ...news.map((item) => ({ ...item, feedType: 'update' })),
+    ...events.map((item) => ({ ...item, feedType: 'event' })),
+  ].sort((a, b) => getFeedTimestamp(b) - getFeedTimestamp(a)), [events, news])
+  const upcomingItems = getUpcomingWeekItems(events)
 
   function openResources(key) {
     // Selecting the active category again shows every reference.
@@ -105,108 +110,18 @@ function CommunityPage() {
         <section className="service-intro">
           <p className="service-overline">BAGONG SILANGAN · COMMUNITY</p>
           <h1>Community events and updates</h1>
-          <p>Find activity schedules, greetings and announcements, and official community references.</p>
+          <p>See the latest announcements, greetings, and activities from your community.</p>
         </section>
 
         {error && <p className="community-message community-message--error" role="alert">{error}</p>}
 
         {loading ? <p className="community-message" role="status">Loading community updates…</p> : (
           <div className="community-layout">
-            <div className="community-content">
-              <div className="community-top">
-                <section id="community-announcements" className="community-column" aria-labelledby="community-announcements-title">
-                  <div className="community-heading">
-                    <h2 id="community-announcements-title">Greetings and announcements</h2>
-                  </div>
-                  <div className="community-scroll" tabIndex={0} aria-label="Greetings and announcements list">
-                    {news.map((item) => {
-                      const open = openAnnouncement === item.id
-                      const posted = formatDate(item.publishedAt ?? item.createdAt ?? item.startsAt)
-                      return (
-                        <article className="community-announcement" key={item.id}>
-                          <button
-                            type="button"
-                            className="community-announcement-title"
-                            aria-expanded={open}
-                            onClick={() => setOpenAnnouncement(open ? '' : item.id)}
-                          >
-                            {item.title}
-                          </button>
-                          <p className={open ? 'is-open' : ''}>{item.body}</p>
-                          {posted && <time>Posted: {posted}</time>}
-                        </article>
-                      )
-                    })}
-                    {!news.length && <p className="community-empty">No published greetings or announcements yet.</p>}
-                  </div>
-                </section>
-
-                <section id="community-events" className="community-column" aria-labelledby="community-events-title">
-                  <div className="community-heading">
-                    <h2 id="community-events-title">Schedules of activities</h2>
-                    {events.length > 1 && (
-                      <div className="community-arrows">
-                        <button type="button" aria-label="Previous activity" onClick={() => stepEvent(-1)}>‹</button>
-                        <button type="button" aria-label="Next activity" onClick={() => stepEvent(1)}>›</button>
-                      </div>
-                    )}
-                  </div>
-                  {currentEvent ? (
-                    <article className="community-feature" key={currentEvent.id}>
-                      <h3>{currentEvent.title}</h3>
-                      <p className="community-feature-meta">
-                        {currentEvent.startsAt && <time dateTime={currentEvent.startsAt}>{new Date(currentEvent.startsAt).toLocaleString()}</time>}
-                        {currentEvent.location && <span>{currentEvent.location}</span>}
-                      </p>
-                      <p className="community-feature-body">{currentEvent.body}</p>
-                      <div className="community-event-actions">
-                        <span>
-                          {currentEvent.rsvpCount} resident{currentEvent.rsvpCount === 1 ? '' : 's'} joined
-                          {events.length > 1 && ` · ${activeIndex + 1} of ${events.length}`}
-                        </span>
-                        <button
-                          type="button"
-                          className="service-submit-button"
-                          disabled={joining === currentEvent.id || currentEvent.joined}
-                          onClick={() => joinEvent(currentEvent.id)}
-                        >
-                          {joining === currentEvent.id ? 'Joining…' : currentEvent.joined ? 'Joined ✓' : 'Join event'}
-                        </button>
-                      </div>
-                    </article>
-                  ) : (
-                    <p className="community-empty">No published activities are scheduled right now.</p>
-                  )}
-                </section>
-              </div>
-
-              <section className="community-reference" id="community-resources" aria-labelledby="community-resources-title">
-                <div className="community-heading">
-                  <h2 id="community-resources-title">Memos and ordinances</h2>
-                </div>
-                <div className="community-prose">
-                  {visibleDocuments.map((item) => (
-                    <article key={item.id}>
-                      <h3>{item.title}</h3>
-                      {(item.startsAt || item.location) && (
-                        <p className="community-prose-meta">
-                          {item.startsAt && <time dateTime={item.startsAt}>{new Date(item.startsAt).toLocaleDateString()}</time>}
-                          {item.location && <span>{item.location}</span>}
-                        </p>
-                      )}
-                      <p>{item.body}</p>
-                    </article>
-                  ))}
-                  {!visibleDocuments.length && <p className="community-empty">No published memos or ordinance references yet.</p>}
-                </div>
-              </section>
-            </div>
-
-            <nav className="community-contents" aria-label="Contents">
+            <nav className="community-contents" aria-label="Community contents">
               <p>Contents</p>
               <ul>
-                <li><button type="button" aria-current={activeContent === 'announcements'} onClick={() => openContentSection('announcements', 'community-announcements')}>Greetings and announcements</button></li>
-                <li><button type="button" aria-current={activeContent === 'events'} onClick={() => openContentSection('events', 'community-events')}>Schedules of activities</button></li>
+                <li><button type="button" aria-current={activeContent === 'feed'} onClick={() => openContentSection('feed', 'community-feed')}>Greetings and announcements</button></li>
+                <li><button type="button" aria-current={activeContent === 'events'} onClick={() => openContentSection('events', 'community-feed')}>More activity schedules</button></li>
                 {resourceCategories.map((category) => (
                   <li key={category.key}>
                     <button type="button" aria-current={activeContent === category.key} onClick={() => openResources(category.key)}>
@@ -216,6 +131,145 @@ function CommunityPage() {
                 ))}
               </ul>
             </nav>
+
+            <div className="community-content">
+              <section className="community-feed" id="community-feed" aria-labelledby="community-feed-title">
+                <div className="community-feed-heading">
+                  <div>
+                    <p>Community wall</p>
+                    <h2 id="community-feed-title">Latest updates</h2>
+                  </div>
+                  <span>{feedItems.length} post{feedItems.length === 1 ? '' : 's'}</span>
+                </div>
+                <div className="community-post-list">
+                  {feedItems.map((item) => {
+                    const isEvent = item.feedType === 'event'
+                    const postDate = item.publishedAt ?? item.startsAt
+                    let categoryLabel = 'Announcement'
+                    if (isEvent) categoryLabel = item.category === 'ACTIVITY_SCHEDULE' ? 'Activity schedule' : 'Community event'
+                    else if (item.category === 'GREETING') categoryLabel = 'Greeting'
+                    return (
+                      <article
+                        className={`community-post${isEvent ? ' community-post--event' : ''}`}
+                        key={item.id}
+                      >
+                        <header className="community-post-header">
+                          <span className="community-post-avatar">
+                            <img src={managementLogo} alt="" />
+                          </span>
+                          <div className="community-post-author">
+                            <strong>Barangay Bagong Silangan Official</strong>
+                            <span>
+                              Verified community page
+                              {postDate && <> · <time dateTime={postDate}>{formatDateTime(postDate)}</time></>}
+                            </span>
+                          </div>
+                          <span className={`community-post-category${isEvent ? ' community-post-category--event' : ''}`}>
+                            {categoryLabel}
+                          </span>
+                        </header>
+                        <div className="community-post-body">
+                          <h3>{item.title}</h3>
+                          <p>{item.body}</p>
+                        </div>
+                        {item.imageUrl && (
+                          <img
+                            className="community-post-image"
+                            src={item.imageUrl}
+                            alt={item.title}
+                            loading="lazy"
+                          />
+                        )}
+                        {isEvent && (
+                          <>
+                            {(item.startsAt || item.location) && (
+                              <div className="community-post-event-details">
+                                {item.startsAt && (
+                                  <span>
+                                    <strong>When</strong>
+                                    <time dateTime={item.startsAt}>{formatDateTime(item.startsAt)}</time>
+                                  </span>
+                                )}
+                                {item.location && <span><strong>Where</strong>{item.location}</span>}
+                              </div>
+                            )}
+                            <footer className="community-post-actions">
+                              <span>{item.rsvpCount ?? 0} resident{item.rsvpCount === 1 ? '' : 's'} joined</span>
+                              <button
+                                type="button"
+                                className="service-submit-button"
+                                disabled={joining === item.id || item.joined}
+                                onClick={() => joinEvent(item.id)}
+                              >
+                                {joining === item.id ? 'Joining…' : item.joined ? 'Joined ✓' : 'Join event'}
+                              </button>
+                            </footer>
+                          </>
+                        )}
+                      </article>
+                    )
+                  })}
+                  {!feedItems.length && <p className="community-feed-empty">There are no community updates yet.</p>}
+                </div>
+              </section>
+            </div>
+
+            <aside className="community-sidebar" aria-label="Upcoming events and community resources">
+              <section className="community-side-card" aria-labelledby="community-upcoming-title">
+                <div className="community-side-heading">
+                  <div>
+                    <p>Coming up</p>
+                    <h2 id="community-upcoming-title">Next 7 days</h2>
+                  </div>
+                  <span>{upcomingItems.length} item{upcomingItems.length === 1 ? '' : 's'}</span>
+                </div>
+                <div className="community-upcoming-list">
+                  {upcomingItems.map((item) => {
+                    const isHoliday = item.kind === 'holiday'
+                    const details = isHoliday
+                      ? item.type
+                      : [item.startsAt && new Date(item.startsAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }), item.location]
+                        .filter(Boolean)
+                        .join(' · ')
+                    return (
+                      <article
+                        className={`community-upcoming-item${isHoliday ? ' community-upcoming-item--holiday' : ''}`}
+                        key={item.id || `${item.kind}-${item.date.toISOString()}-${item.name}`}
+                      >
+                        <time className="community-upcoming-date" dateTime={item.date.toISOString()}>
+                          <span>{item.date.toLocaleDateString(undefined, { weekday: 'short' })}</span>
+                          <strong>{item.date.getDate()}</strong>
+                          <span>{item.date.toLocaleDateString(undefined, { month: 'short' })}</span>
+                        </time>
+                        <div>
+                          <span className="community-upcoming-type">{isHoliday ? 'Holiday' : 'Event'}</span>
+                          <h3>{item.title || item.name}</h3>
+                          <p>{details || 'Community activity'}</p>
+                        </div>
+                      </article>
+                    )
+                  })}
+                  {!upcomingItems.length && <p className="community-sidebar-empty">No events or holidays in the next 7 days.</p>}
+                </div>
+              </section>
+
+              <section className="community-side-card community-resource-card" id="community-resources" aria-labelledby="community-resources-title">
+                <div className="community-side-heading">
+                  <h2 id="community-resources-title">Memos and ordinances</h2>
+                  <span aria-hidden="true">▤</span>
+                </div>
+                <div className="community-resource-list">
+                  {visibleDocuments.map((item) => (
+                    <article key={item.id}>
+                      <span>{resourceCategories.find((category) => category.key === item.category)?.label}</span>
+                      <h3>{item.title}</h3>
+                      <p>{item.body}</p>
+                    </article>
+                  ))}
+                  {!visibleDocuments.length && <p className="community-sidebar-empty">No published references yet.</p>}
+                </div>
+              </section>
+            </aside>
           </div>
         )}
       </main>

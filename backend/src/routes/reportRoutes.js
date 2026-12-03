@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { z } from 'zod'
-import { authenticate, requirePermissionOrSuperAdmin } from '../middleware/auth.js'
+import { authenticate, requireAdminOrSuperAdmin } from '../middleware/auth.js'
 import { validate } from '../middleware/validate.js'
 import * as controller from '../controllers/reportController.js'
 
@@ -12,11 +12,15 @@ const filters = {
   household: z.string().trim().min(1).max(300).optional(),
 }
 
-router.get('/volumes', authenticate, requirePermissionOrSuperAdmin('reports:manage'), validate({
+router.get('/volumes', authenticate, requireAdminOrSuperAdmin(), validate({
   query: z.object(filters).strict(),
 }), controller.volumes)
 
-router.get('/export', authenticate, requirePermissionOrSuperAdmin('reports:manage'), validate({
+router.get('/analytics', authenticate, requireAdminOrSuperAdmin(), validate({
+  query: z.object({ period: z.enum(['weekly', 'monthly', 'annually']) }).strict(),
+}), controller.analytics)
+
+router.get('/export', authenticate, requireAdminOrSuperAdmin(), validate({
   query: z.object({
     type: z.enum(['pickup', 'land', 'water', 'environmental', 'trips', 'volumes']),
     format: z.enum(['csv', 'xlsx', 'pdf']).default('csv'),

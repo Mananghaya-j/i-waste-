@@ -187,7 +187,6 @@ export function validateTreeMaintenanceRequest(input) {
     denrDocument = null,
     denrDocumentReference = '',
     photo,
-    instructionsAccepted,
   } = input
   if (!isValidOptionalName(fullName)) return invalid('fullName', 'Enter a valid name or leave it blank to submit anonymously.')
   if (!isValidContactNumber(contactNumber)) return invalid('contactNumber', 'Enter a valid contact number with 7–15 digits.')
@@ -209,7 +208,6 @@ export function validateTreeMaintenanceRequest(input) {
     return invalid('denrDocument', 'Use a PDF, JPG, PNG, or WebP document up to 8 MB.')
   }
   if (!isValidImage(photo)) return invalid('photo', 'Add one JPG, PNG, or WebP tree photo up to 5 MB.')
-  if (instructionsAccepted !== true) return invalid('instructionsAccepted', 'Confirm that you have read the tree service instructions.')
 
   return {
     valid: true,
@@ -224,7 +222,6 @@ export function validateTreeMaintenanceRequest(input) {
       denrDocumentReference: denrDocumentReference.trim(),
       denrDocument,
       photo,
-      instructionsAccepted,
     },
   }
 }

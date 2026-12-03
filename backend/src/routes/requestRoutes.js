@@ -1,7 +1,7 @@
 import { Router } from 'express'
 import { z } from 'zod'
 import * as controller from '../controllers/requestController.js'
-import { authenticate, authorize, requirePermission } from '../middleware/auth.js'
+import { authenticate, authorize, requireAdminOrSuperAdmin } from '../middleware/auth.js'
 import { optionalAuth } from '../middleware/optionalAuth.js'
 import { upload, validateFileSignatures } from '../middleware/upload.js'
 import { validate } from '../middleware/validate.js'
@@ -24,7 +24,7 @@ export function createRequestRouter(path) {
   const router = Router()
   router.post('/', optionalAuth, upload.fields(fields), validateFileSignatures, validate({ body: bodySchema }), (req, res) => controller.create(kind, req, res))
   router.get('/track/:referenceNo', validate({ params: referenceSchema }), (req, res) => controller.track(kind, req, res))
-  router.get('/', authenticate, authorize('RESIDENT', 'ADMIN'), validate({ query: querySchema }), (req, res) => controller.list(kind, req, res))
-  router.patch('/:id/status', authenticate, requirePermission('requests:update_status'), upload.fields([{ name: 'proofOfCompletion', maxCount: 5 }]), validateFileSignatures, validate({ params: idSchema, body: statusUpdateSchema }), (req, res) => controller.updateStatus(kind, req, res))
+  router.get('/', authenticate, authorize('RESIDENT', 'ADMIN', 'SUPER_ADMIN'), validate({ query: querySchema }), (req, res) => controller.list(kind, req, res))
+  router.patch('/:id/status', authenticate, requireAdminOrSuperAdmin(), upload.fields([{ name: 'proofOfCompletion', maxCount: 5 }]), validateFileSignatures, validate({ params: idSchema, body: statusUpdateSchema }), (req, res) => controller.updateStatus(kind, req, res))
   return router
 }

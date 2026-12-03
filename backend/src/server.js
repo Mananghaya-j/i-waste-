@@ -27,3 +27,4 @@ start().catch(async (error) => {
   await prisma.$disconnect()
   process.exitCode = 1
 })
+

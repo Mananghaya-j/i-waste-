@@ -1,0 +1,229 @@
+import { Link } from 'react-router-dom'
+import ServicePageLayout from '../layouts/ServicePageLayout.jsx'
+import managementLogo from '../assets/managementLogo.jpg'
+
+const SERVICES = [
+  {
+    id: 'pickup',
+    to: '/pickup',
+    icon: 'truck',
+    title: 'Waste & cooking oil pickup',
+    description: 'Book a truck for household waste, bulky special waste, or used cooking oil.',
+    tags: ['Household waste', 'Special waste', 'Cooking oil'],
+    needs: 'Contact number, address, photo',
+  },
+  {
+    id: 'tree',
+    to: '/tree-waterways',
+    icon: 'tree',
+    title: 'Tree cutting & pruning',
+    description: 'Ask for a tree on your land to be trimmed or removed, or report a hazardous tree.',
+    tags: ['Pruning', 'Cutting', 'Hazard report'],
+    needs: 'Location and photo; DENR document may be requested for private-land work',
+  },
+  {
+    id: 'waterway',
+    to: '/tree-waterways',
+    icon: 'drop',
+    title: 'Canal & waterway cleaning',
+    description: 'Report a clogged or dirty public canal, drainage, or waterway so it can be cleared.',
+    tags: ['Public canals', 'Drainage', 'Clogging'],
+    needs: 'Public location, description, photo',
+  },
+  {
+    id: 'recyclables',
+    to: '/recyclables',
+    icon: 'recycle',
+    title: 'Sell recyclable materials',
+    description: 'Sell sorted recyclables, get an indicative estimate, and choose pickup or drop-off.',
+    tags: ['Plastic', 'Paper & cardboard', 'Metal & glass'],
+    needs: 'Material type, photos, pickup address',
+  },
+]
+
+const STEPS = [
+  { title: 'Choose a service', text: 'Pick the request that matches what you need.' },
+  { title: 'Fill in the form', text: 'Add your contact details, location, and a clear photo.' },
+  { title: 'Track your request', text: 'Use your reference number to follow its status.' },
+]
+
+function ServiceIcon({ name, size = 30 }) {
+  const props = {
+    width: size,
+    height: size,
+    viewBox: '0 0 24 24',
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.8,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    'aria-hidden': true,
+  }
+
+  if (name === 'truck') return <svg {...props}><path d="M2 6h12v11H2zM14 10h4l4 4v3h-8" /><circle cx="7" cy="18" r="2" /><circle cx="18" cy="18" r="2" /></svg>
+  if (name === 'tree') return <svg {...props}><path d="M12 22v-6" /><path d="M12 16c-4 0-7-2.6-7-6 0-2 1.2-3.5 2.8-4.3C8.3 3.6 10 2 12 2s3.7 1.6 4.2 3.7C17.8 6.5 19 8 19 10c0 3.4-3 6-7 6Z" /></svg>
+  if (name === 'drop') return <svg {...props}><path d="M12 3s6 6.2 6 10.5A6 6 0 0 1 6 13.5C6 9.2 12 3 12 3Z" /><path d="M9.5 14.5a2.5 2.5 0 0 0 2.5 2.5" /></svg>
+  if (name === 'recycle') return <svg {...props}><path d="M20 12a8 8 0 0 0-14-5.3L4 9M4 4v5h5" /><path d="M4 12a8 8 0 0 0 14 5.3L20 15M20 20v-5h-5" /></svg>
+  return <svg {...props}><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
+}
+
+const HUB_STYLES = `
+.service-app .service-main { width: 100%; max-width: none; padding: 0 0 36px; }
+.service-app .service-page-content { width: 100%; }
+.sv-hero {
+  position: relative;
+  width: 100%;
+  min-height: 340px;
+  display: flex;
+  align-items: center;
+  overflow: hidden;
+  background: linear-gradient(135deg, #a9d79a 0%, #7cc072 55%, #5fae62 100%);
+  color: #0b3d24;
+}
+.sv-hero-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sv-hero-inner {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 56px 24px;
+  box-sizing: border-box;
+}
+.sv-hero h1 { margin: 0 0 14px; max-width: 520px; font-size: clamp(32px, 5vw, 56px); line-height: 1.08; font-weight: 800; }
+.sv-hero p { margin: 0; max-width: 480px; font-size: clamp(16px, 2vw, 20px); line-height: 1.4; font-weight: 500; color: #124a2d; }
+.sv-hero-cta { display: inline-flex; align-items: center; margin-top: 24px; min-height: 48px; padding: 0 28px; border-radius: 999px; background: #111; color: #fff; font-weight: 600; text-decoration: none; }
+.sv-hero-cta:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
+.sv-process { margin: 34px 0 42px; max-width: 1120px; margin-inline: auto; }
+.sv-process-heading { margin-bottom: 18px; }
+.sv-process-heading p { margin: 0; color: #398043; font-size: 11px; font-weight: 700; letter-spacing: .12em; }
+.sv-steps { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.sv-steps li { display: flex; min-height: 132px; flex-direction: column; align-items: center; gap: 10px; padding: 12px 16px 14px; border: 1px solid #dce8e0; border-radius: 16px; background: #fff; text-align: center; }
+.sv-step-num { display: grid; place-items: center; width: 48px; height: 48px; border: 5px solid #eff5f1; border-radius: 50%; background: #0f5a3c; color: #fff; font-size: 17px; font-weight: 700; }
+.sv-steps strong { display: block; margin-bottom: 5px; color: #10281c; font-size: 16px; }
+.sv-steps li div > span { color: #4f6157; font-size: 14px; line-height: 1.5; }
+.sv-request-list { max-width: 1120px; margin: 0 auto 36px; }
+.sv-request-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
+.sv-request-heading h2 { margin: 0; color: #10281c; font-size: clamp(22px, 3vw, 30px); line-height: 1.2; }
+.sv-request-heading > span { color: #4f6157; font-size: 14px; }
+.sv-hub-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
+.sv-card { display: flex; flex-direction: column; gap: 18px; padding: 28px; border: 1px solid #dce8e0; border-radius: 20px; background: #fff; color: #10281c; text-decoration: none; transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+.sv-card:hover { border-color: #83bd78; box-shadow: 0 10px 24px rgba(15, 90, 60, .12); transform: translateY(-2px); }
+.sv-card:focus-visible { outline: 3px solid #1f9d63; outline-offset: 2px; }
+.sv-card-icon { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 16px; background: #e0f1e6; color: #0f5a3c; }
+.sv-card h2 { margin: 0 0 6px; font-size: 22px; line-height: 1.25; }
+.sv-card p { margin: 0; color: #4f6157; font-size: 15px; line-height: 1.5; }
+.sv-tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.sv-tags li { padding: 5px 12px; border-radius: 999px; background: #e0f1e6; color: #0f5a3c; font-size: 13px; font-weight: 600; }
+.sv-card-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: auto; padding-top: 16px; border-top: 1px solid #dce8e0; }
+.sv-card-needs { color: #4f6157; font-size: 13px; line-height: 1.4; }
+.sv-card-needs b { color: #10281c; }
+.sv-card-go { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 40px; padding: 0 16px; border-radius: 999px; background: #0f5a3c; color: #fff; font-size: 14px; font-weight: 600; }
+@media (max-width: 860px) { .sv-hub-grid { grid-template-columns: 1fr; } }
+@media (max-width: 820px) { .sv-hero-art { opacity: .55; } .sv-hero-inner { padding: 40px 16px; } }
+@media (max-width: 600px) {
+  .sv-steps { grid-template-columns: 1fr; }
+  .sv-steps li { min-height: 0; flex-direction: row; align-items: flex-start; text-align: left; }
+  .sv-request-heading { align-items: flex-start; flex-direction: column; }
+  .sv-card-foot { flex-direction: column; align-items: stretch; }
+  .sv-card-go { justify-content: center; }
+}
+`
+
+function HeroArt() {
+  const pin = (x, y) => (
+    <g transform={`translate(${x} ${y})`}>
+      <path d="M0 0c-9-12-12-16-12-22a12 12 0 1 1 24 0c0 6-3 10-12 22Z" fill="#2f7d46" />
+      <circle cy="-22" r="4.5" fill="#bfe5b0" />
+    </g>
+  )
+
+  return (
+    <svg className="sv-hero-art" viewBox="0 0 1200 360" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+      <path d="M520 360C560 250 700 230 800 270s130 80 120 90Z" fill="#6fb667" opacity=".55" />
+      <path d="M940 0c-60 70-30 150 40 180s150 20 220-30V0Z" fill="#5aa85d" opacity=".5" />
+      <g transform="translate(900 40)">
+        <rect width="300" height="320" fill="#74bb6c" opacity=".6" />
+        <g fill="#8fcb82" opacity=".9">
+          <rect x="14" y="14" width="80" height="70" rx="10" />
+          <rect x="110" y="14" width="70" height="110" rx="10" />
+          <rect x="196" y="14" width="90" height="60" rx="10" />
+          <rect x="14" y="100" width="80" height="90" rx="10" />
+          <rect x="196" y="90" width="90" height="100" rx="10" />
+          <rect x="14" y="206" width="110" height="100" rx="10" />
+          <rect x="140" y="140" width="40" height="166" rx="10" />
+          <rect x="196" y="206" width="90" height="100" rx="10" />
+        </g>
+        <image href={managementLogo} x="211" y="216" width="60" height="60" preserveAspectRatio="xMidYMid meet" style={{ mixBlendMode: 'multiply' }} />
+        {pin(60, 70)}{pin(150, 120)}{pin(250, 60)}{pin(225, 175)}{pin(70, 250)}
+        <circle cx="150" cy="215" r="6" fill="#f2994a" />
+      </g>
+      <g transform="translate(560 120)">
+        <path d="M0 60h250l-24 170a14 14 0 0 1-14 12H38a14 14 0 0 1-14-12Z" fill="#3a9b57" />
+        <path d="M0 60h250l-8 56H8Z" fill="#2f8a4c" />
+        <rect x="-10" y="42" width="270" height="22" rx="10" fill="#1f6b3a" />
+        <g transform="translate(125 160) scale(1.7)" stroke="#e8f6df" strokeWidth="6" strokeLinecap="round" fill="none">
+          {[0, 120, 240].map((deg) => (
+            <g key={deg} transform={`rotate(${deg})`}>
+              <path d="M-22 12 L-9 -10" />
+              <polygon points="-5,-17 -5.2,-6.8 -13.8,-11.8" fill="#e8f6df" strokeWidth="2" />
+            </g>
+          ))}
+        </g>
+      </g>
+    </svg>
+  )
+}
+
+export default function ServicesHubPage() {
+  return (
+    <ServicePageLayout hub>
+      <style>{HUB_STYLES}</style>
+      <section className="sv-hero" aria-labelledby="sv-hero-title">
+        <HeroArt />
+        <div className="sv-hero-inner">
+          <h1 id="sv-hero-title">Waste management, made simple.</h1>
+          <p>Request pickups, report issues, and sell recyclables, all in one place for Barangay Bagong Silangan.</p>
+          <a className="sv-hero-cta" href="#sv-services">Get started</a>
+        </div>
+      </section>
+
+      <section className="sv-process" aria-labelledby="sv-process-title">
+        <div className="sv-process-heading"><p id="sv-process-title">HOW IT WORKS</p></div>
+        <ol className="sv-steps" aria-label="How requests work">
+          {STEPS.map((step, index) => (
+            <li key={step.title}>
+              <span className="sv-step-num" aria-hidden="true">{index + 1}</span>
+              <div><strong>{step.title}</strong><span>{step.text}</span></div>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <section className="sv-request-list" aria-labelledby="sv-services-title">
+        <div className="sv-request-heading">
+          <div><h2 id="sv-services-title">What do you need help with?</h2></div>
+          <span>Choose a service to get started</span>
+        </div>
+        <div id="sv-services" className="sv-hub-grid">
+          {SERVICES.map((service) => (
+            <Link key={service.id} to={service.to} className="sv-card" aria-label={`${service.title}. ${service.description}`}>
+              <span className="sv-card-icon"><ServiceIcon name={service.icon} /></span>
+              <div>
+                <h2>{service.title}</h2>
+                <p>{service.description}</p>
+              </div>
+              <ul className="sv-tags" aria-label="Includes">
+                {service.tags.map((tag) => <li key={tag}>{tag}</li>)}
+              </ul>
+              <div className="sv-card-foot">
+                <span className="sv-card-needs"><b>You&apos;ll need:</b> {service.needs}</span>
+                <span className="sv-card-go">Start request <ServiceIcon name="arrow" size={16} /></span>
+              </div>
+            </Link>
+          ))}
+        </div>
+      </section>
+    </ServicePageLayout>
+  )
+}

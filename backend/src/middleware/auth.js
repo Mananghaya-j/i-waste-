@@ -17,9 +17,17 @@ export async function authenticate(req, res, next) {
 
   const user = await prisma.user.findUnique({
     where: { id: payload.sub },
-    select: { id: true, role: true, status: true, permissions: true },
+    select: { id: true, role: true, status: true, permissions: true, tokenVersion: true, passwordChangeRequired: true },
   })
   if (!user || user.status !== 'ACTIVE') return next(new AppError(401, 'Authentication required.', 'UNAUTHENTICATED'))
+  if ((payload.tokenVersion ?? 0) !== user.tokenVersion) {
+    return next(new AppError(401, 'This session is no longer valid. Sign in again.', 'INVALID_TOKEN'))
+  }
+  const isPasswordChangeRequest = req.baseUrl === '/api/auth' &&
+    req.path === '/password/change' && req.method === 'POST'
+  if (user.passwordChangeRequired && !isPasswordChangeRequest) {
+    return next(new AppError(403, 'Change your temporary password before continuing.', 'PASSWORD_CHANGE_REQUIRED'))
+  }
   req.user = user
   return next()
 }
@@ -42,10 +50,9 @@ export function requirePermission(permission) {
   }
 }
 
-export function requirePermissionOrSuperAdmin(permission) {
+export function requireAdminOrSuperAdmin() {
   return (req, res, next) => {
-    if (!req.user || !['ADMIN', 'SUPER_ADMIN'].includes(req.user.role) ||
-      (req.user.role !== 'SUPER_ADMIN' && !req.user.permissions.includes(permission))) {
+    if (!req.user || !['ADMIN', 'SUPER_ADMIN'].includes(req.user.role)) {
       return next(new AppError(403, 'You do not have permission to perform this action.', 'FORBIDDEN'))
     }
     return next()

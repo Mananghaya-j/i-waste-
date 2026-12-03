@@ -4,7 +4,7 @@ Base URL: `/api`. All dates are ISO-8601 UTC. JSON errors use `{ "error": { "cod
 
 ## Database design
 
-PostgreSQL is the source of truth. Prisma models include `users`, refresh/reset tokens, audit logs, trucks, routes and ordered route checkpoints, trip tickets and checkpoints, pickup/tree/waterway/environmental/recyclables requests, accredited junkshops and monthly material reports, private attachments, announcements, event RSVPs, and notifications. Completed pickup and recyclable collections store measured kilograms; environmental reports can be assigned to an active admin. Request records carry UUID primary keys and unique human-readable reference numbers.
+PostgreSQL is the source of truth. Prisma models include `users`, refresh/reset tokens, audit logs, trucks, routes and ordered route checkpoints, trip tickets and checkpoints, pickup/tree/waterway/environmental/recyclables requests, accredited junkshops and monthly material reports, private attachments, announcements, event RSVPs, personnel and request-personnel assignments, and notifications. Completed pickup and recyclable collections store measured kilograms; environmental reports can be assigned to an active admin. Request records carry UUID primary keys and unique human-readable reference numbers.
 
 Trip location is derived exclusively from an administrator's trip ticket/checkpoint events; the service does not collect GPS coordinates. Map-ready route coordinates are optional.
 
@@ -21,38 +21,43 @@ Trip location is derived exclusively from an administrator's trip ticket/checkpo
 - `POST /auth/password/reset` — privacy-preserving reset preparation response. A mail provider must be configured before this can deliver a reset link; this endpoint never returns a reset token.
 - `GET /auth/profile`, `PATCH /auth/profile` — authenticated user's own name and contact details; email and role are read-only.
 - `GET /auth/profile/photo`, `PUT /auth/profile/photo` — authenticated user's private profile picture; JPG, PNG, or WebP, up to 5 MB.
-- `GET /users/roles` — super-admin-only paginated user list.
+- `GET /users/roles` — admin and super-admin paginated user list.
 - `PATCH /users/:id/role` — super-admin-only; set a non-super-admin account to `RESIDENT` or `ADMIN`. Self-role changes and edits to super-admin accounts are rejected. Role changes revoke the user's refresh sessions; demoting an admin also clears their truck assignments and report-investigator assignments.
+- `PATCH /users/:id/password` — super-admin-only; sets a temporary password for a resident or admin account. The account must change it at next sign-in; existing access and refresh sessions are invalidated.
+- `DELETE /users/:id` — super-admin-only; permanently deletes a resident or admin account, but not the acting account or a super-admin account. Deletion is rejected when the account authored trip tickets, announcements, or junkshop reports so operational audit attribution is retained.
 
-Send short-lived access tokens as `Authorization: Bearer <token>`; they remain in frontend memory. Refresh cookies are HttpOnly, SameSite=Strict, path-scoped, and Secure in production. Refresh, logout, and login requests validate the trusted Origin. Roles are `RESIDENT`, `ADMIN`, and `SUPER_ADMIN`. Admin permissions are checked on the API for request management, status updates, reports, junkshop recording, announcements, and private attachments. Super-admins can access operational dashboard and reporting endpoints, manage user roles, and configure the full truck fleet and collection routes; they do not inherit admin request-management or announcement permissions. Five consecutive invalid password attempts lock resident and admin accounts for 15 minutes. Super-admin accounts are exempt from account lockout; the API's IP-based rate limits still apply.
+Send short-lived access tokens as `Authorization: Bearer <token>`; they remain in frontend memory. Refresh cookies are HttpOnly, SameSite=Strict, path-scoped, and Secure in production. Refresh, logout, and login requests validate the trusted Origin. Roles are `RESIDENT`, `ADMIN`, and `SUPER_ADMIN`. Admins and super-admins have the same access to operational administration, including request handling, fleet and route management, reporting, announcements, personnel, and shared settings. Only super-admins can change account roles or passwords, or delete accounts. Five consecutive invalid password attempts lock resident and admin accounts for 15 minutes. Super-admin accounts are exempt from account lockout; the API's IP-based rate limits still apply.
 
 Email verification is currently not required for login. The verification endpoint and token model remain available for compatibility, but new resident and admin accounts do not require verification to sign in.
 
 ## Services and tracking
 
 - `GET /trucks`, `GET /routes`, `GET /trips/public`, `GET /trips/:id` — public tracking data. Public truck listings omit QR secrets and public trip history is capped at the latest 100 matching records.
-- `GET /trucks/manage` — authenticated admin fleet data; admins see trucks assigned to them, while super-admins can manage the full fleet.
+- `GET /trucks/manage` — admin and super-admin fleet data; both roles can manage the full fleet.
 - `GET /trucks/qr/:code` — authenticated admin or super-admin QR verification.
-- `POST /trucks`, `PUT /trucks/:id` — admin or super-admin fleet registration and updates. Admins remain limited to trucks assigned to their own account; super-admins can manage any truck and assign it to an active admin. Truck creation returns a QR data URL.
-- `POST /routes`, `PUT /routes/:id` — admin or super-admin route/checkpoint maintenance. `GET /routes/manage` is super-admin-only and includes inactive routes; public `GET /routes` continues to list active routes only.
-- `POST /trips`, `POST /trips/:id/checkpoints`, `POST /trips/:id/complete`, `GET /trips` — admin or super-admin trip-ticket operations and historical records. Admins remain limited to trips for trucks assigned to their account; super-admins can manage all trips. History accepts `truckId`, `from`, and `to` filters.
+- `POST /trucks`, `PUT /trucks/:id` — admin or super-admin fleet registration and updates. Both roles can manage any truck and assign it to an active admin. Truck creation returns a QR data URL.
+- `POST /routes`, `PUT /routes/:id`, `GET /routes/manage` — admin or super-admin route/checkpoint maintenance, including inactive routes. Public `GET /routes` continues to list active routes only.
+- `POST /trips`, `POST /trips/:id/checkpoints`, `POST /trips/:id/complete`, `GET /trips` — admin or super-admin trip-ticket operations and historical records for all trucks. History accepts `truckId`, `from`, and `to` filters.
 - `POST /pickup-requests` — resident, guest, or anonymous pickup submission.
-- `POST /tree-requests` — tree cutting/pruning; multipart `photo` is required. Private-land submissions require a DENR reference or `denrDocument`.
+- `POST /tree-requests` — tree cutting/pruning; multipart `photo` is required. A DENR reference or `denrDocument` may be included for private-land requests but is optional for submission.
 - `POST /waterway-requests` — multipart `photo` is required.
 - `POST /environmental-reports` — multipart `photo` is required; the resident selects illegal dumping or missed collection. `anonymous=true` omits reporter identity; identified reports require a phone number or email.
 - `POST /recyclables-requests` — multipart `photos` (1-5) required; stores the resident's material, pickup address, fulfillment, and preferred date.
 - `GET /{pickup-requests|tree-requests|waterway-requests|environmental-reports|recyclables-requests}` — authenticated, paginated list; residents see their own records, admins see all.
 - `GET /{collection}/track/:referenceNo` — public status tracking; does not return reporter contact details.
 - `GET /requests/track/:referenceNo` — public tracker resolving any supported request prefix and returning a status-only history timeline.
-- `PATCH /{collection}/:id/status` — admin status transitions and completion proof uploads. Completing pickup requests requires actual `measuredWasteKg`, with optional `measuredRecyclablesKg` and `measuredCompostKg` (kilograms). Completing a recyclable request requires `actualCollectedKg`. Environmental reports can be assigned to an active admin with `assignedInvestigatorId`.
+- `PATCH /{collection}/:id/status` — admin status transitions, completion proof uploads, and dispatch assignment. The multipart `assignedPersonnelIds` field accepts comma-separated active personnel roster IDs; an empty value clears current assignments. Completing pickup requests requires actual `measuredWasteKg`, with optional `measuredRecyclablesKg` and `measuredCompostKg` (kilograms). Completing a recyclable request requires `actualCollectedKg`. Environmental reports can be assigned to an active admin with `assignedInvestigatorId`.
 - `GET /notifications`, `PATCH /notifications/:id/read` — authenticated user's notifications.
-- `GET /attachments/:id` — private attachment download; request owner, or an admin/super-admin with the relevant report or request permission.
+- `GET /attachments/:id` — private attachment download; request owner, or an admin/super-admin with access to the relevant report or request.
 - `GET /public/dashboard` — public aggregate dashboard metrics computed from database requests, trucks, trips, measurements, and resident accounts.
 - `GET /dashboard/stats` — admin and super-admin operational request, pending-approval, complaint, and six-month activity counts, plus active-truck IDs and latest recorded streets.
 - `GET /announcements` — public published events, activity schedules, greetings, announcements, memos, and ordinance references. Signed-in residents receive their RSVP status.
 - `POST /announcements/:id/rsvp` — authenticated resident RSVP for a published community event or activity schedule.
-- `GET /announcements/manage`, `POST /announcements`, `PATCH /announcements/:id`, `DELETE /announcements/:id` — admin-permission-protected announcement management.
+- `GET /announcements/manage`, `POST /announcements`, `PATCH /announcements/:id`, `DELETE /announcements/:id` — admin and super-admin announcement management. Create/update accepts an optional multipart `image`; an image is public only while linked to a published announcement.
+- `GET /personnel` — admin and super-admin personnel roster.
+- `POST /personnel`, `PATCH /personnel/:id` — add personnel or update their name, position, and active status. Personnel are dispatch records, not login accounts. Existing assignments are retained when a person is deactivated.
 - `GET /reports/volumes?month=YYYY-MM[&truckId=<uuid>&household=<address>]` — admin-permission-protected monthly measured-weight summary, grouped by household address and truck; the household filter matches part of an address without case sensitivity. Includes accredited junkshop material totals by category and shop.
+- `GET /reports/analytics?period=weekly|monthly|annually` — admin and super-admin request counts grouped by UTC day for the latest seven days, calendar month for the latest twelve months, or calendar year for the latest five years.
 - `GET /reports/export?type=volumes&month=YYYY-MM[&truckId=<uuid>&household=<address>]&format=csv|xlsx|pdf` — export the filtered monthly volumes. Landfill kilograms are total measured kilograms minus recyclable kilograms.
 - `GET /reports/export?type=pickup|land|water|environmental|trips&format=csv|xlsx|pdf&from=<date>&to=<date>` — admin-permission-protected export, capped at 5,000 records; each export is audited. CSV is the default.
 - `GET /junkshops` — active accredited junkshops, available only to admins with `reports:manage` and super-admins.

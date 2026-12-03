@@ -33,7 +33,7 @@ i-WASTE is a React single-page application with an Express API and PostgreSQL da
 │   │   ├── styles/
 │   │   └── utils/
 │   └── test/
-├── public/                   # Static hosting configuration and public assets
+├── public/                   # PWA manifest, icons, offline page, and static assets
 ├── package.json              # Vite scripts and frontend dependencies
 └── vite.config.js
 ```
@@ -49,6 +49,8 @@ Requirements: Node.js 20 or newer and a PostgreSQL database.
 5. From `backend`, run `npm run prisma:generate`, `npm run prisma:migrate`, and, for a new database, `npm run db:seed`.
 6. Start the API from `backend` with `npm run dev`, then start Vite from the repository root with `npm run dev`.
 
+For phone testing on the same trusted network, open the `Network` URL printed by Vite (for example, `http://<computer-LAN-IP>:5173`). Allow port 5173 only from your local network in the firewall; do not forward the development server to the public internet.
+
 The root `VITE_API_URL` may be a relative `/api` path when the web host proxies that path to the API. For local development, Vite provides that proxy; set `API_PROXY_TARGET` if the backend listens somewhere other than `http://127.0.0.1:4000`. For a separate API deployment, set `VITE_API_URL` to the API's HTTPS base URL. Vite embeds `VITE_API_URL` at build time.
 
 ## Production deployment
@@ -57,7 +59,7 @@ The root `VITE_API_URL` may be a relative `/api` path when the web host proxies 
 
 - Build with `npm ci` and `npm run build`; publish the generated `dist/` directory.
 - Set `VITE_API_URL` in the hosting provider's build environment before building. Use `/api` only when the production web host forwards `/api` to the backend; otherwise use the backend's HTTPS API base URL. Keep the frontend and API same-site (for example, sibling subdomains) or use a same-origin proxy so the `SameSite=Strict` refresh cookie can be sent.
-- Configure the host's SPA fallback so direct visits to React Router paths return `index.html`. Netlify and Vercel fallback examples are included in this repository.
+- Configure the chosen static host to return `index.html` for client-side routes, and set its security headers. This repository intentionally does not include provider-specific hosting configuration.
 - Do not put database credentials, JWT secrets, or other private values in `VITE_*` variables; Vite variables are public in the generated bundle.
 
 ### Backend

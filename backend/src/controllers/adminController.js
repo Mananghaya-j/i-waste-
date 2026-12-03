@@ -8,12 +8,33 @@ export async function listRoleUsers(req, res) {
   res.json(await adminService.listRoleUsers(req))
 }
 
+export async function listPersonnel(req, res) {
+  res.json({ data: await adminService.listPersonnel() })
+}
+
+export async function createPersonnel(req, res) {
+  res.status(201).json({ data: await adminService.createPersonnel(req.body, req) })
+}
+
+export async function updatePersonnel(req, res) {
+  res.json({ data: await adminService.updatePersonnel(req.params.id, req.body, req) })
+}
+
 export async function listInvestigators(req, res) {
   res.json({ data: await adminService.listInvestigators() })
 }
 
 export async function updateUserRole(req, res) {
   res.json({ data: await adminService.updateUserRole(req.params.id, req.body.role, req) })
+}
+
+export async function setTemporaryPassword(req, res) {
+  res.json({ data: await adminService.setTemporaryPassword(req.params.id, req.body, req) })
+}
+
+export async function deleteUser(req, res) {
+  await adminService.deleteUser(req.params.id, req)
+  res.status(204).end()
 }
 
 export async function createAdmin(req, res) {
