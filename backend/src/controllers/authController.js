@@ -12,12 +12,25 @@ export async function loginAdmin(req, res) {
   res.json(await authService.loginAdmin(req.body, req, res))
 }
 
+export async function nativeLogin(req, res) {
+  res.json(await authService.loginNative(req.body, req))
+}
+
 export async function refresh(req, res) {
   res.json(await authService.refresh(req.cookies.refreshToken, res))
 }
 
+export async function nativeRefresh(req, res) {
+  res.json(await authService.refreshNative(req.body.refreshToken))
+}
+
 export async function logout(req, res) {
   await authService.logout(req.cookies.refreshToken, res)
+  res.status(204).end()
+}
+
+export async function nativeLogout(req, res) {
+  await authService.logout(req.body.refreshToken, res, true)
   res.status(204).end()
 }
 

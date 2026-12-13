@@ -1,0 +1,20 @@
+.native-offline-banner {
+  position: fixed;
+  z-index: 9999;
+  inset: max(0.5rem, env(safe-area-inset-top)) 0.75rem auto;
+  padding: 0.65rem 0.9rem;
+  border: 1px solid #f5ca58;
+  border-radius: 0.75rem;
+  color: #281e00;
+  background: #ffe79a;
+  box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 18%);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+html.native-app button,
+html.native-app a {
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}

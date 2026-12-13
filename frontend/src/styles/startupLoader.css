@@ -1,0 +1,73 @@
+.app-startup-screen {
+  position: fixed;
+  z-index: 10000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px;
+  background:
+    radial-gradient(ellipse at 50% 20%, rgba(84, 175, 119, .34), transparent 42%),
+    linear-gradient(145deg, #0d6940, #032c1d 72%);
+  color: #f5fff5;
+}
+
+.app-startup-card {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  width: min(100%, 340px);
+  text-align: center;
+}
+
+.app-startup-brand {
+  color: #a7ed72;
+  font-size: clamp(2rem, 8vw, 2.75rem);
+  font-weight: 800;
+  letter-spacing: -.06em;
+}
+
+.app-startup-road {
+  position: relative;
+  width: 180px;
+  height: 42px;
+  overflow: hidden;
+}
+
+.app-startup-road-line {
+  position: absolute;
+  right: 0;
+  bottom: 4px;
+  left: 0;
+  border-bottom: 2px dashed rgba(245, 255, 245, .58);
+}
+
+.app-startup-truck {
+  position: absolute;
+  bottom: 6px;
+  left: 0;
+  width: 64px;
+  height: 40px;
+  animation: app-startup-drive 2.4s ease-in-out infinite;
+}
+
+.app-startup-card h1 {
+  margin: 4px 0 0;
+  font-size: 1.125rem;
+}
+
+.app-startup-card p {
+  margin: 0;
+  color: #d3ead5;
+  font-size: .875rem;
+}
+
+@keyframes app-startup-drive {
+  0% { transform: translateX(-72px); }
+  100% { transform: translateX(190px); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-startup-truck { animation: none; transform: translateX(58px); }
+}

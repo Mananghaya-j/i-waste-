@@ -8,6 +8,10 @@ export async function list(req, res) {
   res.json(await announcementService.listAnnouncements(req))
 }
 
+export async function listRsvps(req, res) {
+  res.json(await announcementService.listCommunityEventRsvps(req.params.id, req.query))
+}
+
 export async function create(req, res) {
   res.status(201).json({ data: await announcementService.createAnnouncement(req.body, req, req.file) })
 }

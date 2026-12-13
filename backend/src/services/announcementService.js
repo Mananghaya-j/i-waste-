@@ -53,6 +53,36 @@ export async function listAnnouncements(req) {
   return paginated(data, total, page, limit)
 }
 
+export async function listCommunityEventRsvps(id, query) {
+  const announcement = await prisma.announcement.findUnique({
+    where: { id },
+    select: { id: true, category: true },
+  })
+  if (!announcement) throw notFound('Announcement not found.')
+  if (!['COMMUNITY_EVENT', 'ACTIVITY_SCHEDULE'].includes(announcement.category)) {
+    throw new AppError(409, 'Attendee lists are available only for community events and activity schedules.', 'NOT_A_COMMUNITY_EVENT')
+  }
+
+  const { skip, take, page, limit } = pagination(query)
+  const [records, total] = await prisma.$transaction([
+    prisma.eventRsvp.findMany({
+      where: { announcementId: id },
+      skip,
+      take,
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      select: {
+        createdAt: true,
+        user: { select: { fullName: true } },
+      },
+    }),
+    prisma.eventRsvp.count({ where: { announcementId: id } }),
+  ])
+  return paginated(records.map(({ createdAt, user }) => ({
+    fullName: user.fullName,
+    joinedAt: createdAt,
+  })), total, page, limit)
+}
+
 export async function createAnnouncement(input, req, image) {
   const persisted = await persistAnnouncementImage(image)
   try {

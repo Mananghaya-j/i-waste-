@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import L from 'leaflet'
 import { CircleMarker, MapContainer, Polyline, TileLayer, Tooltip, useMap, ZoomControl } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 
@@ -59,7 +60,45 @@ function FitRoute({ positions }) {
   return null
 }
 
-export default function RouteMap({ stops = [], truck = null, routes = [], trucks = [], reports = [] }) {
+function CenterUserLocationControl({ position, onRequestLocation }) {
+  const map = useMap()
+
+  useEffect(() => {
+    if (!position && !onRequestLocation) return undefined
+
+    const control = L.control({ position: 'topleft' })
+    control.onAdd = () => {
+      const container = L.DomUtil.create('div', 'leaflet-control map-center-location')
+      const button = L.DomUtil.create('button', 'map-center-location__button', container)
+      button.type = 'button'
+      button.textContent = position ? 'Center on me' : 'Show my location'
+      button.title = position ? 'Center map on my location' : 'Show your device location on the map'
+      button.setAttribute('aria-label', button.title)
+      L.DomEvent.disableClickPropagation(container)
+      L.DomEvent.on(button, 'click', () => {
+        if (position) map.setView(position, Math.max(map.getZoom(), 16), { animate: true })
+        else onRequestLocation?.()
+      })
+      return container
+    }
+    control.addTo(map)
+    if (position) map.setView(position, Math.max(map.getZoom(), 16), { animate: true })
+
+    return () => control.remove()
+  }, [map, onRequestLocation, position])
+
+  return null
+}
+
+export default function RouteMap({
+  stops = [],
+  truck = null,
+  routes = [],
+  trucks = [],
+  reports = [],
+  userLocation = null,
+  onRequestUserLocation,
+}) {
   const mapRoutes = routes.length ? routes : [{ id: 'default-route', stops }]
   const mappedRoutes = mapRoutes.map((route, index) => ({
     ...route,
@@ -74,7 +113,18 @@ export default function RouteMap({ stops = [], truck = null, routes = [], trucks
     Math.abs(report.position[1]) <= 180,
   )
   const mappedStops = mappedRoutes.flatMap((route) => route.stops.map((stop) => ({ ...stop, routeId: route.id })))
-  const positions = [...mappedStops.map((stop) => stop.position), ...mappedReports.map((report) => report.position)]
+  const mappedUserLocation = Array.isArray(userLocation) &&
+    userLocation.length >= 2 &&
+    userLocation.every(Number.isFinite) &&
+    Math.abs(userLocation[0]) <= 90 &&
+    Math.abs(userLocation[1]) <= 180
+    ? userLocation
+    : null
+  const positions = [
+    ...mappedStops.map((stop) => stop.position),
+    ...mappedReports.map((report) => report.position),
+    ...(mappedUserLocation ? [mappedUserLocation] : []),
+  ]
   const routeTrucks = trucks.length ? trucks : truck ? [truck] : []
 
   return (
@@ -91,6 +141,7 @@ export default function RouteMap({ stops = [], truck = null, routes = [], trucks
       >
         <MapResizeHandler />
         <FitRoute positions={positions} />
+        <CenterUserLocationControl position={mappedUserLocation} onRequestLocation={onRequestUserLocation} />
         <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" maxZoom={19} />
         {mappedRoutes.map((route) => {
           const routePositions = route.stops.map((stop) => stop.position)
@@ -123,6 +174,15 @@ export default function RouteMap({ stops = [], truck = null, routes = [], trucks
             <Tooltip>{report.title} · {report.referenceNo}</Tooltip>
           </CircleMarker>
         ))}
+        {mappedUserLocation && (
+          <CircleMarker
+            center={mappedUserLocation}
+            radius={10}
+            pathOptions={{ color: '#ffffff', weight: 4, fillColor: '#1769aa', fillOpacity: 1 }}
+          >
+            <Tooltip permanent direction="top" offset={[0, -10]} opacity={1}>Your device location</Tooltip>
+          </CircleMarker>
+        )}
         {routeTrucks.map((routeTruck, index) => (
           <CircleMarker
             key={`${routeTruck.title}-${index}`}

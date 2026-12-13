@@ -1,11 +1,13 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Link, Navigate, useLocation } from 'react-router-dom'
 import FleetManagement from '../components/FleetManagement.jsx'
-import RouteMap from '../components/RouteMap.jsx'
-import { authenticatedDownload, authenticatedRequest, authenticatedUpload, publicAssetUrl, publicRequest } from '../services/authApi.js'
+import { authenticatedDownload, authenticatedEventStream, authenticatedRequest, authenticatedUpload, publicAssetUrl } from '../services/authApi.js'
 import { useAuth } from '../hooks/useAuth.js'
+import { enterResidentView } from '../utils/adminResidentView.js'
 import ModalDialog from '../components/ModalDialog.jsx'
+import AppStartupLoader from '../components/AppStartupLoader.jsx'
 import { paginatedData } from '../utils/apiResponse.js'
+import brandLogo from '../assets/i-WASTE-logo.svg'
 import '../styles/admin.css'
 
 const requestCollections = [
@@ -17,6 +19,13 @@ const requestCollections = [
   ['recyclables-requests', 'Recyclables'],
 ]
 const serviceRequestCollections = requestCollections.filter(([value]) => value !== 'all')
+const notificationCollections = {
+  PickupRequest: 'pickup-requests',
+  TreeRequest: 'tree-requests',
+  WaterwayRequest: 'waterway-requests',
+  EnvironmentalReport: 'environmental-reports',
+  RecyclablesRequest: 'recyclables-requests',
+}
 
 const requestStatuses = ['SUBMITTED', 'UNDER_REVIEW', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED']
 const operationSources = [
@@ -28,12 +37,12 @@ const operationSources = [
 ]
 const adminNavGroups = [
   ['WORK', ['dashboard', 'requests', 'schedule']],
-  ['OPERATIONS', ['fleet', 'map']],
+  ['OPERATIONS', ['fleet']],
   ['COMMUNITY', ['announcements', 'personnel']],
   ['REPORTING', ['reports', 'analytics', 'junkshop']],
   ['ADMINISTRATION', ['users']],
 ]
-const operationalSections = new Set(['dashboard', 'schedule', 'fleet', 'map'])
+const operationalSections = new Set(['dashboard', 'schedule', 'fleet'])
 const currentMonth = () => {
   const date = new Date()
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
@@ -147,6 +156,20 @@ function RequestTable({ requests, collection, onUpdate, canUpdateStatus, investi
                 {selectedCollection === 'recyclables-requests' && selectedRequest.status !== 'COMPLETED' && (
                   <input name="actualCollectedKg" type="number" min="0" max="100000" step="0.01" placeholder="Actual collected kg" aria-label="Actual recyclable weight kg" />
                 )}
+                {selectedCollection === 'recyclables-requests' && (
+                  <label className="admin-personnel-field">Total sale amount (PHP, optional)
+                    <input
+                      name="salePricePhp"
+                      type="number"
+                      min="0"
+                      max="99999999.99"
+                      step="0.01"
+                      defaultValue={selectedRequest.salePricePhp ?? ''}
+                      placeholder="Leave blank if no price is set"
+                    />
+                    <small>This is the total amount for the recyclable request, not a per-kilogram rate.</small>
+                  </label>
+                )}
                 <input name={selectedCollection === 'environmental-reports' ? 'investigationNotes' : 'adminNotes'} placeholder="Internal note (optional)" maxLength={1500} />
                 <label className="admin-personnel-field admin-request-proof">Proof of completion
                   <input name="proofOfCompletion" type="file" accept=".jpg,.jpeg,.png,.webp" />
@@ -165,12 +188,12 @@ function RequestTable({ requests, collection, onUpdate, canUpdateStatus, investi
 }
 
 function AdminPortal() {
-  const { user, status, logout } = useAuth()
-  const navigate = useNavigate()
+  const { user, status } = useAuth()
   const location = useLocation()
   const superAdmin = user?.role === 'SUPER_ADMIN'
   const isAdministrator = ['ADMIN', 'SUPER_ADMIN'].includes(user?.role)
   const [section, setSection] = useState('dashboard')
+  const [navOpen, setNavOpen] = useState(false)
   const [collection, setCollection] = useState('all')
   const [page, setPage] = useState(1)
   const [result, setResult] = useState(null)
@@ -178,13 +201,126 @@ function AdminPortal() {
   const [trucks, setTrucks] = useState([])
   const [personnel, setPersonnel] = useState([])
   const [dashboardRequests, setDashboardRequests] = useState([])
+  const [notifications, setNotifications] = useState([])
+  const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [notificationError, setNotificationError] = useState('')
+  const [notificationConnection, setNotificationConnection] = useState('connecting')
+  const [notificationDataUserId, setNotificationDataUserId] = useState(null)
+  const [incomingNotification, setIncomingNotification] = useState(null)
   const [profilePhoto, setProfilePhoto] = useState(null)
-  const [routeData, setRouteData] = useState(null)
   const [operationsError, setOperationsError] = useState('')
   const [loading, setLoading] = useState(false)
+  const [startupLoading, setStartupLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const visibleSection = section
+  const seenNotificationIds = useRef(new Set())
+
+  const receiveNotification = useCallback((notification) => {
+    if (!notification || typeof notification.id !== 'string') {
+      throw new Error('The live notification payload is invalid.')
+    }
+
+    const isNew = !seenNotificationIds.current.has(notification.id)
+    seenNotificationIds.current.add(notification.id)
+    setNotifications((current) => {
+      const byId = new Map(current.map((item) => [item.id, item]))
+      byId.set(notification.id, notification)
+      return [...byId.values()]
+        .sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt))
+        .slice(0, 20)
+    })
+    if (isNew && notification.type === 'ADMIN_ALERT') setIncomingNotification(notification)
+  }, [])
+
+  useEffect(() => {
+    seenNotificationIds.current = new Set()
+    if (!isAdministrator || !user?.id) return undefined
+
+    let active = true
+    authenticatedRequest('/notifications?page=1&limit=20')
+      .then((value) => {
+        if (!active) return
+        const records = paginatedData(value, 'notifications').data
+        records.forEach((item) => seenNotificationIds.current.add(item.id))
+        setNotifications(records)
+        setIncomingNotification(null)
+        setNotificationError('')
+        setNotificationDataUserId(user.id)
+      })
+      .catch((requestError) => {
+        if (active) {
+          setNotifications([])
+          setIncomingNotification(null)
+          setNotificationError(requestError.message || 'Notifications are unavailable.')
+          setNotificationDataUserId(user.id)
+        }
+      })
+    return () => { active = false }
+  }, [isAdministrator, user?.id])
+
+  useEffect(() => {
+    if (!isAdministrator || !user?.id || notificationDataUserId !== user.id) return undefined
+
+    let active = true
+    let retryTimer
+    let retryDelay = 1000
+    let connectionController
+
+    const connect = async () => {
+      connectionController = new AbortController()
+      try {
+        const stream = await authenticatedEventStream('/notifications/stream', {
+          signal: connectionController.signal,
+        })
+        if (!active) return
+        setNotificationConnection('live')
+        retryDelay = 1000
+        const reader = stream.getReader()
+        const decoder = new TextDecoder()
+        let buffer = ''
+
+        while (active) {
+          const { value, done } = await reader.read()
+          if (done) throw new Error('The live notification connection closed.')
+          buffer += decoder.decode(value, { stream: true })
+          if (buffer.length > 65536) throw new Error('The live notification event exceeded its size limit.')
+          let boundary
+          while ((boundary = buffer.indexOf('\n\n')) !== -1) {
+            const frame = buffer.slice(0, boundary)
+            buffer = buffer.slice(boundary + 2)
+            let eventType = 'message'
+            const data = []
+            for (const line of frame.split(/\r?\n/)) {
+              if (line.startsWith('event:')) eventType = line.slice(6).trim()
+              else if (line.startsWith('data:')) data.push(line.slice(5).trimStart())
+            }
+            if (eventType === 'notification' && data.length) {
+              receiveNotification(JSON.parse(data.join('\n')))
+            } else if (eventType === 'stream-error') {
+              throw new Error('Live notifications are temporarily unavailable.')
+            }
+          }
+        }
+      } catch (streamError) {
+        if (!active || streamError?.name === 'AbortError') return
+        setNotificationConnection('reconnecting')
+      } finally {
+        connectionController.abort()
+        if (active) {
+          retryTimer = window.setTimeout(connect, retryDelay)
+          retryDelay = Math.min(retryDelay * 2, 30000)
+        }
+      }
+    }
+
+    connect()
+    return () => {
+      active = false
+      window.clearTimeout(retryTimer)
+      connectionController?.abort()
+    }
+  }, [isAdministrator, notificationDataUserId, receiveNotification, user?.id])
 
   useEffect(() => {
     if (!user?.profilePhotoAvailable) return undefined
@@ -212,14 +348,12 @@ function AdminPortal() {
       dashboard: '/dashboard/stats',
       schedule: '/dashboard/stats',
       fleet: '/dashboard/stats',
-      map: '/dashboard/stats',
       requests: collection === 'all' ? null : `/${collection}?page=${page}&limit=50`,
       announcements: `/announcements/manage?page=${page}&limit=50`,
       users: `/users/roles?page=${page}&limit=50`,
       personnel: '/personnel',
     }
     if (!endpoints[visibleSection] && !(visibleSection === 'requests' && collection === 'all')) return
-    setResult(null)
     setLoading(true)
     setError('')
     try {
@@ -238,12 +372,7 @@ function AdminPortal() {
         ? authenticatedRequest('/trucks?limit=100')
         : Promise.resolve({ data: [] })
       const operationsRequest = operationalSections.has(visibleSection)
-        ? Promise.allSettled([
-            publicRequest('/public/dashboard'),
-            ...(isAdministrator
-              ? operationSources.map(({ path }) => authenticatedRequest(`${path}?page=1&limit=100`))
-              : []),
-          ])
+        ? Promise.allSettled(operationSources.map(({ path }) => authenticatedRequest(`${path}?page=1&limit=100`)))
         : Promise.resolve(null)
       const [data, investigatorData, personnelData, truckData, operationsData] = await Promise.all([
         request,
@@ -268,8 +397,7 @@ function AdminPortal() {
       setPersonnel(personnelData.data || [])
       setTrucks(truckData.data || [])
       if (operationsData) {
-        const [mapResult, ...requestResults] = operationsData
-        setRouteData(mapResult.status === 'fulfilled' ? mapResult.value.data : null)
+        const requestResults = operationsData
         if (isAdministrator) {
           const records = []
           const unavailableSources = []
@@ -282,24 +410,19 @@ function AdminPortal() {
             }
           })
           setDashboardRequests(records)
-          setOperationsError([
-            ...(mapResult.status === 'rejected' ? ['truck map'] : []),
-            ...unavailableSources,
-          ].length
-            ? `Live data unavailable for ${[
-                ...(mapResult.status === 'rejected' ? ['truck map'] : []),
-                ...unavailableSources,
-              ].join(', ')}.`
+          setOperationsError(unavailableSources.length
+            ? `Live data unavailable for ${unavailableSources.join(', ')}.`
             : '')
         } else {
           setDashboardRequests([])
-          setOperationsError(mapResult.status === 'rejected' ? 'Live truck map is unavailable.' : '')
+          setOperationsError('')
         }
       }
     } catch (requestError) {
       setError(requestError.message || 'Unable to load administration data.')
     } finally {
       setLoading(false)
+      setStartupLoading(false)
     }
   }, [collection, isAdministrator, page, user, visibleSection])
 
@@ -320,6 +443,7 @@ function AdminPortal() {
   if (!['ADMIN', 'SUPER_ADMIN'].includes(user.role)) return <Navigate to="/" replace />
   if (user.role === 'ADMIN' && location.pathname.startsWith('/super-admin')) return <Navigate to="/admin" replace />
   if (superAdmin && location.pathname === '/admin') return <Navigate to="/super-admin" replace />
+  if (startupLoading) return <AppStartupLoader message="Loading administration data…" />
 
   async function runAction(action, successMessage) {
     setError('')
@@ -333,15 +457,6 @@ function AdminPortal() {
       setError(requestError.message || 'The action could not be completed.')
       return false
     }
-  }
-
-  async function signOut() {
-    try {
-      await logout()
-    } catch (logoutError) {
-      setError(logoutError.message || 'Unable to end your session.')
-    }
-    navigate('/')
   }
 
   async function updateRequest(event, requestCollection, request) {
@@ -369,6 +484,7 @@ function AdminPortal() {
       const value = formData.get('actualCollectedKg')
       if (value !== null && value !== '') body.append('actualCollectedKg', value)
     }
+    if (requestCollection === 'recyclables-requests') body.append('salePricePhp', formData.get('salePricePhp') || '')
     const proof = formData.get('proofOfCompletion')
     if (proof instanceof File && proof.size) body.append('proofOfCompletion', proof)
     return runAction(
@@ -384,6 +500,10 @@ function AdminPortal() {
       type: form.get('type'),
       format: form.get('format'),
     })
+    for (const field of ['from', 'to']) {
+      const value = form.get(field)
+      if (value) query.set(field, value)
+    }
     try {
       const file = await authenticatedDownload(`/reports/export?${query}`)
       const url = URL.createObjectURL(file)
@@ -405,7 +525,6 @@ function AdminPortal() {
     ['requests', 'Service Requests', canManageRequests],
     ['schedule', 'Collection Schedule', canManageRequests],
     ['fleet', 'Fleet Tracking', true],
-    ['map', 'Map View', true],
     ['announcements', 'Announcements', isAdministrator],
     ['personnel', 'Personnel', true],
     ['reports', 'Reports', canManageReports],
@@ -419,54 +538,138 @@ function AdminPortal() {
     reports: 'Export service and collection data.',
     schedule: 'Review upcoming collection work.',
     fleet: 'Manage trucks, routes, and collections.',
-    map: 'View service locations and route information.',
     announcements: 'Publish community updates and events.',
     personnel: 'Manage the dispatch roster.',
     analytics: 'Review service and collection trends.',
     users: 'Manage registered accounts and access.',
     junkshop: 'Record junkshop reports and materials.',
   }
-  const urgentAlertCount = dashboardRequests.filter((request) =>
-    isUrgentRecord(request) && !['COMPLETED', 'REJECTED'].includes(request.status),
-  ).length
+  const hasCurrentNotificationData = Boolean(user?.id && notificationDataUserId === user.id)
+  const visibleNotifications = hasCurrentNotificationData ? notifications : []
+  const visibleIncomingNotification = hasCurrentNotificationData ? incomingNotification : null
+  const unreadNotificationCount = visibleNotifications.filter((item) => !item.readAt).length
+  const notificationConnectionLabel = (hasCurrentNotificationData ? {
+    connecting: 'Connecting to live updates…',
+    live: 'Live updates on',
+    reconnecting: 'Reconnecting to live updates…',
+    unavailable: 'Live updates unavailable',
+  } : { connecting: 'Connecting to live updates…' })[notificationConnection]
   const selectSection = (key) => {
     setSection(key)
+    setNavOpen(false)
     setPage(1)
     setResult(null)
     setError('')
     setNotice('')
   }
 
+  async function openNotification(notification) {
+    let markReadError = ''
+    if (!notification.readAt) {
+      try {
+        await authenticatedRequest(`/notifications/${notification.id}/read`, { method: 'PATCH' })
+        const readAt = new Date().toISOString()
+        setNotifications((current) => current.map((item) => item.id === notification.id ? { ...item, readAt } : item))
+      } catch (requestError) {
+        markReadError = requestError.message || 'The notification could not be marked as read.'
+      }
+    }
+    setIncomingNotification(null)
+    setNotificationsOpen(false)
+    const requestCollection = notificationCollections[notification.entityType]
+    if (requestCollection) {
+      setCollection(requestCollection)
+      setPage(1)
+      selectSection('requests')
+    } else {
+      selectSection(notification.entityType === 'Truck' ? 'fleet' : 'dashboard')
+    }
+    if (markReadError) setError(markReadError)
+  }
+
   return (
     <div className="admin-portal">
       <header className="admin-header">
-        <div><p>i-WASTE ADMINISTRATION</p><h1>{superAdmin ? 'Super admin portal' : 'Admin dashboard'}</h1></div>
+        <div className="admin-header-brand">
+          <img className="admin-header-logo" src={brandLogo} alt="i-WASTE" />
+          <div className="admin-header-title"><h1>Dashboard</h1></div>
+        </div>
         <div className="admin-identity">
-          <button
-            type="button"
-            className="admin-alert-button"
-            aria-label={`${urgentAlertCount} urgent alerts. Open service requests.`}
-            title="View urgent service requests"
-            onClick={() => selectSection('requests')}
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
-            </svg>
-            <span className="admin-alert-count">{urgentAlertCount}</span>
-          </button>
+          <div className="admin-notification-control">
+            <button
+              type="button"
+              className="admin-alert-button"
+              aria-label={`${unreadNotificationCount} unread notifications`}
+              aria-expanded={notificationsOpen}
+              aria-controls="admin-notification-panel"
+              title="Open notifications"
+              onClick={() => setNotificationsOpen((open) => !open)}
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" />
+              </svg>
+              {unreadNotificationCount > 0 && <span className="admin-alert-count">{unreadNotificationCount > 99 ? '99+' : unreadNotificationCount}</span>}
+            </button>
+            {notificationsOpen && (
+              <section className="admin-notification-panel" id="admin-notification-panel" aria-label="Recent notifications">
+                <div className="admin-notification-panel__heading">
+                  <strong>Notifications</strong><span>{unreadNotificationCount} unread</span>
+                </div>
+                <p className={`admin-notification-connection is-${notificationConnection}`} role="status" aria-live="polite">
+                  {notificationConnectionLabel}
+                </p>
+                {hasCurrentNotificationData && notificationError && <p className="admin-notification-error" role="alert">{notificationError}</p>}
+                {visibleNotifications.length ? visibleNotifications.map((item) => (
+                  <button
+                    className={`admin-notification-item${item.readAt ? '' : ' is-unread'}`}
+                    type="button"
+                    key={item.id}
+                    onClick={() => openNotification(item)}
+                  >
+                    <span className="admin-notification-item__title">{item.title}</span>
+                    <span>{item.message}</span>
+                    <time dateTime={item.createdAt}>{formatActivityTime(item.createdAt)}</time>
+                  </button>
+                )) : <p className="admin-notification-empty">No service requests or alerts yet.</p>}
+              </section>
+            )}
+          </div>
           <Link className="admin-profile-link" to="/profile" state={{ backgroundLocation: location }} title={`${user.fullName} · Profile`}>
             <span className="admin-profile-avatar" aria-hidden="true">
               {user.profilePhotoAvailable && profilePhoto?.userId === user.id
                 ? <img src={profilePhoto.url} alt="" />
                 : user.fullName?.trim().charAt(0).toUpperCase() || 'A'}
             </span>
-            <span className="admin-profile-name">{user.fullName}</span>
+            <span className="admin-profile-name">Profile</span>
           </Link>
-          <button className="admin-button admin-button--quiet" onClick={signOut}>Sign out</button>
+          <Link className="admin-view-switch" to="/" onClick={enterResidentView}>Resident view</Link>
         </div>
       </header>
+      {visibleIncomingNotification && (
+        <div className="admin-notification-toast" role="status" aria-live="polite">
+          <div><strong>{visibleIncomingNotification.title}</strong><span>{visibleIncomingNotification.message}</span></div>
+          <button type="button" onClick={() => openNotification(visibleIncomingNotification)}>Review</button>
+          <button type="button" className="admin-notification-toast__close" aria-label="Dismiss notification" onClick={() => setIncomingNotification(null)}>×</button>
+        </div>
+      )}
       <div className="admin-shell">
-        <nav className="admin-sidebar" aria-label="Administration">
+        <button
+          className="admin-mobile-menu-toggle"
+          type="button"
+          aria-expanded={navOpen}
+          aria-controls="admin-sidebar"
+          onClick={() => setNavOpen((open) => !open)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            {navOpen
+              ? <path d="m6 6 12 12M18 6 6 18" />
+              : <path d="M4 6h16M4 12h16M4 18h16" />}
+          </svg>
+          <span>Menu</span>
+          <strong>{navigation.find(([key]) => key === visibleSection)?.[1]}</strong>
+          <span className="admin-mobile-menu-chevron" aria-hidden="true">{navOpen ? '−' : '+'}</span>
+        </button>
+        <nav id="admin-sidebar" className={`admin-sidebar${navOpen ? ' is-open' : ''}`} aria-label="Administration">
           {adminNavGroups.map(([group, keys]) => (
             <div className="admin-nav-group" key={group}>
               <span className="admin-nav-heading">{group}</span>
@@ -535,8 +738,7 @@ function AdminPortal() {
           {visibleSection === 'analytics' && <AnalyticsDashboard />}
           {visibleSection === 'junkshop' && <JunkshopReporting />}
           {visibleSection === 'schedule' && <CollectionSchedule requests={dashboardRequests} error={operationsError} />}
-          {visibleSection === 'fleet' && <FleetSection data={result?.data} routeData={routeData} requests={dashboardRequests} error={operationsError} />}
-          {visibleSection === 'map' && <MapSection routeData={routeData} requests={dashboardRequests} error={operationsError} />}
+          {visibleSection === 'fleet' && <FleetSection data={result?.data} error={operationsError} />}
           {visibleSection === 'announcements' && (
             <>
               <Announcements
@@ -544,6 +746,7 @@ function AdminPortal() {
                 onCreate={(body) => runAction(() => authenticatedUpload('/announcements', body, 'POST'), 'Announcement saved.')}
                 onUpdate={(id, body) => runAction(() => authenticatedRequest(`/announcements/${id}`, { method: 'PATCH', body }), 'Announcement updated.')}
                 onDelete={(id) => runAction(() => authenticatedRequest(`/announcements/${id}`, { method: 'DELETE' }), 'Announcement deleted.')}
+                onLoadAttendees={(id, attendeePage) => authenticatedRequest(`/announcements/${id}/rsvps?page=${attendeePage}&limit=20`)}
               />
               <Pagination pagination={result?.pagination} onChange={setPage} />
             </>
@@ -744,94 +947,24 @@ function StatusBadge({ record }) {
   return <span className={`admin-status-badge admin-status-badge--${tone}`}>{label}</span>
 }
 
-function OperationsMap({ routeData, requests }) {
-  const activeRoute = routeData?.activeRoute
-  const routeStops = (activeRoute?.checkpoints || []).map((stop, index) => ({
-    ...stop,
-    id: `${activeRoute.tripNo}-${index}`,
-    routeName: activeRoute.truckId,
-  }))
-  const currentStop = routeStops.find((stop) =>
-    stop.name?.toLocaleLowerCase() === activeRoute?.currentStreet?.toLocaleLowerCase(),
-  ) || routeStops.find((stop) => stop.state === 'current')
-  const routeTrucks = activeRoute && currentStop?.position
-    ? [{
-        position: currentStop.position,
-        title: `Truck ${activeRoute.truckId}`,
-        subtitle: activeRoute.currentStreet || 'Active route',
-      }]
-    : []
-  const activeReports = requests.filter((request) =>
-    ['report', 'tree', 'waterway'].includes(request.operationKind) &&
-    !['COMPLETED', 'REJECTED'].includes(request.status),
-  )
-  const reportMarkers = activeReports.flatMap((report) => {
-    const position = recordPosition(report)
-    return position ? [{
-      id: report.id,
-      referenceNo: report.referenceNo,
-      title: activityTitle(report),
-      status: statusTone(report),
-      position,
-    }] : []
-  })
-
-  return (
-    <section className="admin-dashboard-panel admin-map-panel" aria-labelledby="admin-map-title">
-      <div className="admin-panel-heading">
-        <h3 id="admin-map-title">Operations map</h3>
-        <span className="admin-panel-count">{activeReports.length} active reports · {routeTrucks.length} mapped trucks</span>
-      </div>
-      <div className="admin-map-frame">
-        <RouteMap
-          routes={routeStops.length ? [{ id: activeRoute.tripNo, routeName: activeRoute.truckId, stops: routeStops }] : []}
-          trucks={routeTrucks}
-          reports={reportMarkers}
-        />
-      </div>
-      <div className="admin-map-legend" aria-label="Map legend">
-        <span><i className="admin-map-legend-dot admin-map-legend-dot--truck" />Collection truck</span>
-        <span><i className="admin-map-legend-dot admin-map-legend-dot--urgent" />Urgent</span>
-        <span><i className="admin-map-legend-dot admin-map-legend-dot--pending" />Pending report</span>
-        <span><i className="admin-map-legend-dot admin-map-legend-dot--assigned" />Assigned report</span>
-        <span><i className="admin-map-legend-dot admin-map-legend-dot--route" />Collection route</span>
-      </div>
-      {activeReports.length > 0 && !reportMarkers.length && (
-        <p className="admin-panel-note">Request locations are stored as addresses, so they cannot be pinned until coordinates are available.</p>
-      )}
-      {!activeReports.length && <p className="admin-panel-note">No open tree, environmental, or waterway reports to map.</p>}
-      {activeRoute && !routeTrucks.length && <p className="admin-panel-note">The active truck has no route checkpoint coordinates to map yet.</p>}
-    </section>
-  )
-}
-
-function recordPosition(record) {
-  const position = Array.isArray(record.position)
-    ? record.position
-    : [record.latitude ?? record.lat, record.longitude ?? record.lng]
-  if (position.length < 2 || position[0] == null || position[1] == null) return null
-  const latitude = Number(position[0])
-  const longitude = Number(position[1])
-  if (!Number.isFinite(latitude) || !Number.isFinite(longitude) ||
-    latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) return null
-  return [latitude, longitude]
-}
-
 function TruckMonitoring({ data }) {
   const monitoring = data?.trucks?.monitoring || []
   return (
     <section className="admin-dashboard-panel admin-truck-monitoring" aria-labelledby="admin-truck-monitoring-title">
       <div className="admin-panel-heading">
-        <h3 id="admin-truck-monitoring-title">Collection fleet</h3>
+        <div><h3 id="admin-truck-monitoring-title">QR checkpoint tracking</h3><small>Truck locations update at each unique QR scan.</small></div>
         <span className="admin-panel-count">{monitoring.length} active</span>
       </div>
       {monitoring.map((truck) => (
         <article key={truck.id}>
           <div>
             <h4>{truck.truckId} · {truck.plateNumber}</h4>
-            <small>{truck.currentStreet ? `Last recorded at ${truck.currentStreet}` : 'No route checkpoint recorded yet'}</small>
+            <small>{truck.currentStreet
+              ? `Last QR check-in: ${truck.currentStreet}${truck.lastCheckpointAt ? ` · ${formatActivityTime(truck.lastCheckpointAt)}` : ''}`
+              : 'Awaiting first QR check-in at a route stop'}</small>
+            {(truck.tripNo || truck.routeName) && <small>{truck.tripNo || 'Active trip'}{truck.routeName ? ` · ${truck.routeName}` : ''}</small>}
           </div>
-          <span className="admin-status-badge admin-status-badge--completed">Active</span>
+          <span className="admin-status-badge admin-status-badge--in-progress">Active trip</span>
         </article>
       ))}
       {!monitoring.length && <p className="admin-panel-empty">No trucks are currently active.</p>}
@@ -860,22 +993,12 @@ function CollectionSchedule({ requests, error }) {
   )
 }
 
-function FleetSection({ data, routeData, requests, error }) {
+function FleetSection({ data, error }) {
   return (
     <div className="admin-stack">
       {error && <p className="admin-message admin-message--error" role="alert">{error}</p>}
-      <OperationsMap routeData={routeData} requests={requests} />
       <TruckMonitoring data={data} />
       <FleetManagement />
-    </div>
-  )
-}
-
-function MapSection({ routeData, requests, error }) {
-  return (
-    <div className="admin-stack">
-      {error && <p className="admin-message admin-message--error" role="alert">{error}</p>}
-      <OperationsMap routeData={routeData} requests={requests} />
     </div>
   )
 }
@@ -897,7 +1020,10 @@ function ReportSection({ onDownload }) {
       <MonthlyVolumeReports />
       <form className="admin-form admin-report-form admin-report-export" onSubmit={onDownload}>
         <h3>Request and activity exports</h3>
-        <label>Report type<select name="type"><option value="pickup">Pickup requests</option><option value="land">Tree requests</option><option value="water">Waterway requests</option><option value="environmental">Environmental reports</option><option value="trips">Trip tickets</option></select></label>
+        <label>Report type<select name="type"><option value="city-hall">City Hall comprehensive (aggregated)</option><option value="pickup">Pickup requests</option><option value="land">Tree requests</option><option value="water">Waterway requests</option><option value="environmental">Environmental reports</option><option value="trips">Trip tickets</option></select></label>
+        <p className="admin-panel-note">The City Hall export includes request, collection, recycling, fleet, and environmental summaries. Resident names, contact details, and household addresses are excluded.</p>
+        <label>From date<input type="date" name="from" /></label>
+        <label>To date<input type="date" name="to" /></label>
         <label>Format<select name="format"><option value="csv">CSV</option><option value="xlsx">Excel</option><option value="pdf">PDF</option></select></label>
         <button className="admin-button">Download report</button>
       </form>
@@ -1421,7 +1547,24 @@ function VolumeTable({ title, rows, labelKey, kg }) {
   )
 }
 
-function Announcements({ announcements, onCreate, onUpdate, onDelete }) {
+function localDateTimeValue(value) {
+  if (!value) return ''
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return ''
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+}
+
+function Announcements({ announcements, onCreate, onUpdate, onDelete, onLoadAttendees }) {
+  const [editingItem, setEditingItem] = useState(null)
+  const [selectedEvent, setSelectedEvent] = useState(null)
+  const [attendees, setAttendees] = useState([])
+  const [attendeePagination, setAttendeePagination] = useState(null)
+  const [attendeePage, setAttendeePage] = useState(1)
+  const [attendeeLoading, setAttendeeLoading] = useState(false)
+  const [attendeeError, setAttendeeError] = useState('')
+  const [savingEdit, setSavingEdit] = useState(false)
+  const [editError, setEditError] = useState('')
+
   async function submit(event) {
     event.preventDefault()
     const formElement = event.currentTarget
@@ -1435,6 +1578,44 @@ function Announcements({ announcements, onCreate, onUpdate, onDelete }) {
     if (image instanceof File && image.size) body.append('image', image)
     const saved = await onCreate(body)
     if (saved) formElement.reset()
+  }
+
+  async function submitEdit(event) {
+    event.preventDefault()
+    setEditError('')
+    const form = new FormData(event.currentTarget)
+    const startsAt = form.get('startsAt')
+    try {
+      const saved = await onUpdate(editingItem.id, {
+        title: form.get('title'),
+        category: form.get('category'),
+        body: form.get('body'),
+        startsAt: startsAt ? new Date(startsAt).toISOString() : null,
+        location: form.get('location') || null,
+      })
+      if (saved) setEditingItem(null)
+      else setEditError('The post was not updated. Review the page error message and try again.')
+    } catch (requestError) {
+      setEditError(requestError.message || 'The post could not be updated.')
+    }
+  }
+
+  async function showAttendees(item, page = 1) {
+    setSelectedEvent(item)
+    setAttendeePage(page)
+    setAttendeeLoading(true)
+    setAttendeeError('')
+    try {
+      const result = paginatedData(await onLoadAttendees(item.id, page), 'event attendees')
+      setAttendees(result.data)
+      setAttendeePagination(result.pagination)
+    } catch (requestError) {
+      setAttendees([])
+      setAttendeePagination(null)
+      setAttendeeError(requestError.message || 'Event attendees could not be loaded.')
+    } finally {
+      setAttendeeLoading(false)
+    }
   }
 
   return (
@@ -1468,15 +1649,90 @@ function Announcements({ announcements, onCreate, onUpdate, onDelete }) {
               {item.image && item.publishedAt && <img className="admin-announcement-image" src={publicAssetUrl(`/attachments/${item.image.id}`)} alt="" loading="lazy" />}
               {item.image && !item.publishedAt && <small>Image will appear in the Community feed when published.</small>}
               <small>{item.publishedAt ? `Published ${new Date(item.publishedAt).toLocaleString()}` : 'Draft'}{item.startsAt ? ` · ${new Date(item.startsAt).toLocaleString()}` : ''}{item.location ? ` · ${item.location}` : ''}</small>
+              {['COMMUNITY_EVENT', 'ACTIVITY_SCHEDULE'].includes(item.category) && (
+                <button type="button" className="admin-link-button" onClick={() => showAttendees(item)}>
+                  View attendees ({item._count?.rsvps || 0})
+                </button>
+              )}
             </div>
             <div className="admin-actions">
-              <button className="admin-button admin-button--small" onClick={() => onUpdate(item.id, { publishedAt: item.publishedAt ? null : new Date().toISOString() })}>{item.publishedAt ? 'Unpublish' : 'Publish'}</button>
-              <button className="admin-button admin-button--small admin-button--danger" onClick={() => onDelete(item.id)}>Delete</button>
+              <button type="button" className="admin-button admin-button--small" onClick={() => { setEditError(''); setEditingItem(item) }}>Edit</button>
+              <button type="button" className="admin-button admin-button--small" onClick={() => onUpdate(item.id, { publishedAt: item.publishedAt ? null : new Date().toISOString() })}>{item.publishedAt ? 'Unpublish' : 'Publish'}</button>
+              <button type="button" className="admin-button admin-button--small admin-button--danger" onClick={() => onDelete(item.id)}>Delete</button>
             </div>
           </article>
         ))}
         {!announcements.length && <p>No announcements yet.</p>}
       </div>
+      {editingItem && (
+        <ModalDialog titleId="admin-announcement-edit-title" onClose={() => setEditingItem(null)} className="app-modal--admin-announcement">
+          <div className="admin-announcement-dialog">
+            <p className="admin-request-dialog__overline">Community content</p>
+            <h2 id="admin-announcement-edit-title">Edit post</h2>
+            {editingItem.image && <p className="admin-panel-note">The current post image is preserved when saving these changes.</p>}
+            {editError && <p className="admin-message admin-message--error" role="alert">{editError}</p>}
+            <form
+              className="admin-form admin-form--wide"
+              onSubmit={async (event) => {
+                setSavingEdit(true)
+                try {
+                  await submitEdit(event)
+                } finally {
+                  setSavingEdit(false)
+                }
+              }}
+            >
+              <label>Title<input name="title" defaultValue={editingItem.title} required maxLength="160" /></label>
+              <label>Content type
+                <select name="category" defaultValue={editingItem.category}>
+                  <option value="COMMUNITY_EVENT">Community event</option>
+                  <option value="ACTIVITY_SCHEDULE">Activity schedule</option>
+                  <option value="GREETING">Greeting</option>
+                  <option value="ANNOUNCEMENT">Announcement</option>
+                  <option value="MEMO">Memo</option>
+                  <option value="CITY_ORDINANCE">City ordinance</option>
+                  <option value="BARANGAY_ORDINANCE">Barangay ordinance</option>
+                  <option value="RA_9003">RA 9003</option>
+                </select>
+              </label>
+              <label>Content<textarea name="body" defaultValue={editingItem.body} required maxLength="4000" rows="5" /></label>
+              <label>Activity date and time<input name="startsAt" type="datetime-local" defaultValue={localDateTimeValue(editingItem.startsAt)} /></label>
+              <label>Location<input name="location" defaultValue={editingItem.location || ''} maxLength="300" /></label>
+              <div className="admin-actions">
+                <button type="button" className="admin-button admin-button--quiet" onClick={() => setEditingItem(null)}>Cancel</button>
+                <button className="admin-button" disabled={savingEdit}>{savingEdit ? 'Saving…' : 'Save changes'}</button>
+              </div>
+            </form>
+          </div>
+        </ModalDialog>
+      )}
+      {selectedEvent && (
+        <ModalDialog titleId="admin-event-attendees-title" onClose={() => setSelectedEvent(null)} className="app-modal--admin-attendees">
+          <div className="admin-announcement-dialog">
+            <p className="admin-request-dialog__overline">Event attendance</p>
+            <h2 id="admin-event-attendees-title">{selectedEvent.title}</h2>
+            <p className="admin-panel-note">{selectedEvent._count?.rsvps || 0} resident{selectedEvent._count?.rsvps === 1 ? '' : 's'} joined.</p>
+            {attendeeError && <p className="admin-message admin-message--error" role="alert">{attendeeError}</p>}
+            {attendeeLoading
+              ? <p role="status">Loading attendees…</p>
+              : attendees.length
+                ? <ul className="admin-attendee-list">{attendees.map((attendee, index) => (
+                    <li key={`${attendee.fullName}-${index}`}>
+                      <strong>{attendee.fullName}</strong>
+                      <time dateTime={attendee.joinedAt}>{new Date(attendee.joinedAt).toLocaleString()}</time>
+                    </li>
+                  ))}</ul>
+                : !attendeeError && <p>No residents have joined this event yet.</p>}
+            {attendeePagination?.pages > 1 && (
+              <div className="admin-pagination" aria-label="Attendee pages">
+                <button type="button" className="admin-button admin-button--small" disabled={attendeePage <= 1 || attendeeLoading} onClick={() => showAttendees(selectedEvent, attendeePage - 1)}>Previous</button>
+                <span>Page {attendeePage} of {attendeePagination.pages}</span>
+                <button type="button" className="admin-button admin-button--small" disabled={attendeePage >= attendeePagination.pages || attendeeLoading} onClick={() => showAttendees(selectedEvent, attendeePage + 1)}>Next</button>
+              </div>
+            )}
+          </div>
+        </ModalDialog>
+      )}
     </div>
   )
 }

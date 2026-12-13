@@ -35,6 +35,12 @@ export async function getDashboardData() {
   return response.data
 }
 
+export async function getActiveTrips() {
+  const response = await publicRequest('/trips/public?status=ACTIVE')
+  if (!Array.isArray(response.data)) throw new Error('The server returned an invalid active trips list.')
+  return response.data
+}
+
 export async function getCommunityContent() {
   const response = await publicRequest('/announcements')
   return response.data.map((item) => ({

@@ -23,6 +23,8 @@ Use the deployed HTTPS site or expose a production preview over a secure HTTPS t
 
 Open the site on the phone and scan the install widget's website QR code. The device must be able to reach both the frontend and configured API.
 
+For a local Wi-Fi demo, set `VITE_PUBLIC_URL=http://<computer-LAN-IP>:5173` in the root `.env.local`, restart Vite, and scan the install widget's website QR code. The phone and computer must be on the same trusted Wi-Fi network. The Vite server is configured to listen on network interfaces; allow port 5173 only on the private network if the firewall prompts. Do not use `localhost` in the QR URL, because on a phone it refers to the phone itself. Browser-based device location requires a secure HTTPS origin; the local HTTP LAN demo can display an explanatory message instead. Native apps require the device to grant location permission.
+
 ## Android packaging
 
 - Generate and sign the Android APK from the deployed HTTPS origin with a PWA packaging tool. Set `VITE_APP_DOWNLOAD_URL` to the direct HTTPS APK URL before building.

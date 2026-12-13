@@ -21,6 +21,21 @@ html {
   min-height: 100%;
 }
 
+html.native-app,
+html.native-app body,
+html.native-app #root {
+  min-height: 100%;
+  min-height: 100dvh;
+}
+
+html.native-app #root {
+  padding:
+    env(safe-area-inset-top)
+    env(safe-area-inset-right)
+    env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+
 body {
   min-width: 320px;
   min-height: 100vh;

@@ -8,6 +8,10 @@ function displayStatus(status) {
   return status.replaceAll('_', ' ').toLowerCase().replace(/^\w/, (letter) => letter.toUpperCase())
 }
 
+function formatPhp(value) {
+  return new Intl.NumberFormat('en-PH', { style: 'currency', currency: 'PHP' }).format(Number(value))
+}
+
 export default function RequestTrackingPage() {
   const [searchParams] = useSearchParams()
   const [referenceNo, setReferenceNo] = useState(searchParams.get('reference') || '')
@@ -49,13 +53,16 @@ export default function RequestTrackingPage() {
               <div className="request-tracking-summary">
                 <div><small>REFERENCE</small><strong>{request.referenceNo}</strong></div>
                 <div><small>CURRENT STATUS</small><strong>{displayStatus(request.status)}</strong></div>
+                {request.salePricePhp != null && (
+                  <div><small>TOTAL SALE AMOUNT</small><strong>{formatPhp(request.salePricePhp)}</strong></div>
+                )}
               </div>
               <h2>Status history</h2>
               <ol className="request-timeline">
                 {request.statusHistory.map((item, index) => (
                   <li key={`${item.createdAt}-${index}`}>
                     <i aria-hidden="true" />
-                    <div><strong>{displayStatus(item.toStatus)}</strong><time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time></div>
+                    <div><strong>{displayStatus(item.toStatus)}</strong><time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time></div>
                   </li>
                 ))}
               </ol>

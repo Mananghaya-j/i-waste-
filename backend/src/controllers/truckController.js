@@ -1,4 +1,25 @@
 import * as truckService from '../services/truckService.js'
+import { subscribeToTrackingUpdates } from '../services/trackingEvents.js'
+
+export function streamPublicTracking(req, res) {
+  res.status(200).set({
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  })
+  res.flushHeaders()
+
+  const unsubscribe = subscribeToTrackingUpdates(res)
+  const heartbeat = setInterval(() => res.write(': keep-alive\n\n'), 25000)
+  const cleanup = () => {
+    clearInterval(heartbeat)
+    unsubscribe()
+  }
+
+  res.once('close', cleanup)
+  res.write('event: connected\ndata: {}\n\n')
+}
 
 export async function listTrucks(req, res) {
   res.json(await truckService.listTrucks(req))
@@ -36,6 +57,18 @@ export async function addCheckpoint(req, res) {
   res.status(201).json({ data: await truckService.addCheckpoint(req.params.id, req.body, req) })
 }
 
+export async function setTripPosition(req, res) {
+  res.json({ data: await truckService.setTripPosition(req.params.id, req.body, req) })
+}
+
+export async function changeTripRoute(req, res) {
+  res.json({ data: await truckService.changeTripRoute(req.params.id, req.body, req) })
+}
+
+export async function cancelTrip(req, res) {
+  res.json({ data: await truckService.cancelTrip(req.params.id, req) })
+}
+
 export async function completeTrip(req, res) {
   res.json({ data: await truckService.completeTrip(req.params.id, req) })
 }
@@ -46,6 +79,10 @@ export async function getTrip(req, res) {
 
 export async function listTrips(req, res) {
   res.json(await truckService.listTrips(req))
+}
+
+export async function listTripRouteChanges(req, res) {
+  res.json({ data: await truckService.listTripRouteChanges(req.query.truckId) })
 }
 
 export async function listPublicTrips(req, res) {

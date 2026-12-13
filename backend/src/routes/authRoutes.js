@@ -5,7 +5,7 @@ import { authenticate } from '../middleware/auth.js'
 import { requireTrustedOrigin } from '../middleware/csrf.js'
 import { upload, validateFileSignatures } from '../middleware/upload.js'
 import { validate } from '../middleware/validate.js'
-import { registerSchema, loginSchema, changePasswordSchema, resetPasswordSchema, verifyEmailSchema, updateProfileSchema } from '../validations/auth.js'
+import { registerSchema, loginSchema, nativeRefreshTokenSchema, changePasswordSchema, resetPasswordSchema, verifyEmailSchema, updateProfileSchema } from '../validations/auth.js'
 
 const router = Router()
 const credentialLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: 'draft-8', legacyHeaders: false })
@@ -15,8 +15,11 @@ router.post('/register', credentialLimiter, validate({ body: registerSchema }), 
 router.post('/guest', controller.guest)
 router.post('/login', requireTrustedOrigin, credentialLimiter, validate({ body: loginSchema }), controller.login)
 router.post('/admin/login', requireTrustedOrigin, credentialLimiter, validate({ body: loginSchema }), controller.loginAdmin)
+router.post('/native/login', requireTrustedOrigin, credentialLimiter, validate({ body: loginSchema }), controller.nativeLogin)
 router.post('/refresh', requireTrustedOrigin, refreshLimiter, controller.refresh)
 router.post('/logout', requireTrustedOrigin, controller.logout)
+router.post('/native/refresh', requireTrustedOrigin, refreshLimiter, validate({ body: nativeRefreshTokenSchema }), controller.nativeRefresh)
+router.post('/native/logout', requireTrustedOrigin, validate({ body: nativeRefreshTokenSchema }), controller.nativeLogout)
 router.post('/password/change', authenticate, validate({ body: changePasswordSchema }), controller.changePassword)
 router.post('/password/reset', credentialLimiter, validate({ body: resetPasswordSchema }), controller.preparePasswordReset)
 router.post('/email/verify', credentialLimiter, validate({ body: verifyEmailSchema }), controller.verifyEmail)

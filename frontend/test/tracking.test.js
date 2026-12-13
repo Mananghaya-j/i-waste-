@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { estimateArrivals } from '../src/utils/tracking.js'
+import { estimateArrivals, liveTrackingSnapshot, nearestRouteId } from '../src/utils/tracking.js'
 
 const route = {
   id: 'route-1',
@@ -10,6 +10,41 @@ const route = {
     { id: 'stop-3', name: 'Bonifacio St.' },
   ],
 }
+
+test('tracking selects the route with the nearest mapped checkpoint', () => {
+  const routes = [
+    { id: 'far-route', streets: [{ position: [14.7, 121.12] }] },
+    { id: 'near-route', streets: [{ position: [14.7, 121.11] }, { position: [14.71, 121.11] }] },
+    { id: 'unmapped-route', streets: [{ position: null }] },
+  ]
+
+  assert.equal(nearestRouteId(routes, [14.7, 121.109]), 'near-route')
+})
+
+test('tracking returns no nearest route when location or route coordinates are unavailable', () => {
+  assert.equal(nearestRouteId([{ id: 'unmapped', streets: [{ position: null }] }], [14.7, 121.109]), null)
+  assert.equal(nearestRouteId([{ id: 'mapped', streets: [{ position: [14.7, 121.11] }] }], null), null)
+})
+
+test('live tracking snapshot derives the current route stop from active trip data', () => {
+  const result = liveTrackingSnapshot([{
+    status: 'ACTIVE',
+    tripNo: 'TT-1',
+    truck: { truckId: 'TRUCK-1', plateNumber: 'ABC-123', currentStreet: 'Mabini St.' },
+    route: { checkpoints: [
+      { id: 'stop-1', sequence: 1, streetName: 'Rizal St.', latitude: '14.6', longitude: '121.0' },
+      { id: 'stop-2', sequence: 2, streetName: 'Mabini St.', latitude: null, longitude: null },
+    ] },
+    checkpoints: [{ routeCheckpointId: 'stop-1', streetName: 'Rizal St.', completed: true, arrivedAt: '2026-12-13T10:00:00Z' }],
+  }], '2026-12-13T10:01:00Z')
+
+  assert.equal(result.activeTrucks, 1)
+  assert.equal(result.activeRoute.currentStreet, 'Mabini St.')
+  assert.equal(result.activeRoute.nextStreet, null)
+  assert.equal(result.streetsCompleted, 1)
+  assert.equal(result.streetsTotal, 2)
+  assert.equal(result.activeRoute.checkpoints[0].state, 'done')
+})
 
 test('tracking estimates upcoming stop times from recorded route segment averages', () => {
   const history = [{

@@ -4,13 +4,14 @@ import { writeAudit } from '../utils/audit.js'
 import { persistFiles, removeFiles } from '../utils/attachments.js'
 import { AppError, notFound } from '../utils/errors.js'
 import { pagination, paginated } from '../utils/pagination.js'
+import { publishNotification } from './notificationEvents.js'
 
 const configurations = {
-  pickup: { model: 'pickupRequest', prefix: 'PU', entityType: 'PickupRequest', attachmentField: 'pickupRequestId' },
-  tree: { model: 'treeRequest', prefix: 'TR', entityType: 'TreeRequest', attachmentField: 'treeRequestId' },
-  waterway: { model: 'waterwayRequest', prefix: 'WW', entityType: 'WaterwayRequest', attachmentField: 'waterwayRequestId' },
-  environmental: { model: 'environmentalReport', prefix: 'ER', entityType: 'EnvironmentalReport', attachmentField: 'environmentalReportId' },
-  recyclables: { model: 'recyclablesRequest', prefix: 'RC', entityType: 'RecyclablesRequest', attachmentField: 'recyclablesRequestId' },
+  pickup: { model: 'pickupRequest', prefix: 'PU', entityType: 'PickupRequest', notificationLabel: 'pickup', attachmentField: 'pickupRequestId' },
+  tree: { model: 'treeRequest', prefix: 'TR', entityType: 'TreeRequest', notificationLabel: 'tree service', attachmentField: 'treeRequestId' },
+  waterway: { model: 'waterwayRequest', prefix: 'WW', entityType: 'WaterwayRequest', notificationLabel: 'waterway service', attachmentField: 'waterwayRequestId' },
+  environmental: { model: 'environmentalReport', prefix: 'ER', entityType: 'EnvironmentalReport', notificationLabel: 'environmental report', attachmentField: 'environmentalReportId' },
+  recyclables: { model: 'recyclablesRequest', prefix: 'RC', entityType: 'RecyclablesRequest', notificationLabel: 'recyclables', attachmentField: 'recyclablesRequestId' },
 }
 
 const detailInclude = { attachments: { select: { id: true, originalName: true, mimeType: true, sizeBytes: true, purpose: true, createdAt: true } } }
@@ -30,13 +31,14 @@ async function addAssignedPersonnel(kind, records, client = prisma) {
   return records.map((record) => ({ ...record, assignedPersonnel: byRequest.get(record.id) || [] }))
 }
 
-function publicTracking(record) {
+export function publicTracking(record, kind) {
   return {
     referenceNo: record.referenceNo,
     status: record.status,
     createdAt: record.createdAt,
     updatedAt: record.updatedAt,
     statusHistory: record.statusHistory.map(({ fromStatus, toStatus, createdAt }) => ({ fromStatus, toStatus, createdAt })),
+    ...(kind === 'recyclables' && record.salePricePhp != null ? { salePricePhp: record.salePricePhp } : {}),
   }
 }
 
@@ -44,8 +46,9 @@ export async function createRequest(kind, input, req, files = []) {
   const config = configurations[kind]
 
   const persisted = await persistFiles(files)
+  let result
   try {
-    return await prisma.$transaction(async (tx) => {
+    result = await prisma.$transaction(async (tx) => {
       const data = {
         ...input,
         referenceNo: createReference(config.prefix),
@@ -84,27 +87,32 @@ export async function createRequest(kind, input, req, files = []) {
         metadata: { referenceNo: record.referenceNo },
       })
       const admins = await tx.user.findMany({
-          where: { role: 'ADMIN', status: 'ACTIVE' },
-          select: { id: true },
-        })
+        where: { role: { in: ['ADMIN', 'SUPER_ADMIN'] }, status: 'ACTIVE' },
+        select: { id: true },
+      })
+      const notifications = []
       if (admins.length) {
-        await tx.notification.createMany({
-          data: admins.map((admin) => ({
-            userId: admin.id,
-            type: 'ADMIN_ALERT',
-            title: 'New service request',
-            message: `New ${config.entityType.toLowerCase()} ${record.referenceNo} was submitted.`,
-            entityType: config.entityType,
-            entityId: record.id,
-          })),
-        })
+        for (const admin of admins) {
+          notifications.push(await tx.notification.create({
+            data: {
+              userId: admin.id,
+              type: 'ADMIN_ALERT',
+              title: 'New service request',
+              message: `New ${config.notificationLabel} request ${record.referenceNo} was submitted.`,
+              entityType: config.entityType,
+              entityId: record.id,
+            },
+          }))
+        }
       }
-      return record
+      return { record, notifications }
     })
   } catch (error) {
     await removeFiles(persisted)
     throw error
   }
+  result.notifications.forEach(publishNotification)
+  return result.record
 }
 
 export async function listRequests(kind, req) {
@@ -137,7 +145,7 @@ export async function trackRequest(kind, referenceNo) {
     orderBy: { createdAt: 'asc' },
     select: { fromStatus: true, toStatus: true, createdAt: true },
   })
-  return publicTracking({ ...record, statusHistory })
+  return publicTracking({ ...record, statusHistory }, kind)
 }
 
 export async function trackRequestByReference(referenceNo) {
@@ -229,8 +237,9 @@ export async function updateRequestStatus(kind, id, input, req, files = []) {
   }
 
   const persisted = await persistFiles(files)
+  let result
   try {
-    return await prisma.$transaction(async (tx) => {
+    result = await prisma.$transaction(async (tx) => {
       const updateData = {
         status: nextStatus,
         adminNotes: input.adminNotes,
@@ -245,6 +254,9 @@ export async function updateRequestStatus(kind, id, input, req, files = []) {
           measuredCompostKg,
         } : {}),
         ...(kind === 'recyclables' && input.actualCollectedKg !== undefined ? { actualCollectedKg: input.actualCollectedKg } : {}),
+        ...(kind === 'recyclables' && input.salePricePhp !== undefined
+          ? { salePricePhp: input.salePricePhp === '' ? null : input.salePricePhp }
+          : {}),
         ...(nextStatus === 'COMPLETED' && current.status !== 'COMPLETED' && ['pickup', 'recyclables'].includes(kind) ? { completedAt: new Date() } : {}),
       }
       const updated = await tx[config.model].updateMany({
@@ -303,8 +315,9 @@ export async function updateRequestStatus(kind, id, input, req, files = []) {
           ...(input.assignedPersonnelIds !== undefined ? { assignedPersonnelIds: input.assignedPersonnelIds } : {}),
         },
       })
+      let notification
       if (current.requesterId && current.status !== nextStatus) {
-        await tx.notification.create({
+        notification = await tx.notification.create({
           data: {
             userId: current.requesterId,
             type: nextStatus === 'COMPLETED' ? 'COMPLETION' : 'REQUEST_UPDATE',
@@ -315,12 +328,14 @@ export async function updateRequestStatus(kind, id, input, req, files = []) {
           },
         })
       }
-      return record
+      return { record, notification }
     })
   } catch (error) {
     await removeFiles(persisted)
     throw error
   }
+  if (result.notification) publishNotification(result.notification)
+  return result.record
 }
 
 export const requestKinds = Object.keys(configurations)

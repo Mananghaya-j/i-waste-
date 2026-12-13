@@ -12,6 +12,7 @@ const schema = z.object({
   JWT_ACCESS_TTL: z.string().default('15m'),
   REFRESH_TOKEN_DAYS: z.coerce.number().int().min(1).max(90).default(30),
   FRONTEND_ORIGINS: z.string().optional(),
+  NATIVE_APP_ORIGINS: z.string().default('capacitor://localhost,https://localhost,http://localhost'),
   UPLOAD_DIR: z.string().optional(),
   MAX_UPLOAD_BYTES: z.coerce.number().int().min(1024).max(20 * 1024 * 1024).default(8 * 1024 * 1024),
   COOKIE_SECURE: z.enum(['true', 'false']).default('false'),
@@ -26,10 +27,10 @@ if (!result.success) {
 const clientOrigins = result.data.CLIENT_URL ?? result.data.FRONTEND_ORIGINS
 if (!clientOrigins) throw new Error('Invalid environment configuration: CLIENT_URL')
 
-const frontendOrigins = clientOrigins.split(',').map((origin) => origin.trim()).filter(Boolean)
-if (!frontendOrigins.length) throw new Error('Invalid environment configuration: CLIENT_URL')
+const clientOriginList = clientOrigins.split(',').map((origin) => origin.trim()).filter(Boolean)
+if (!clientOriginList.length) throw new Error('Invalid environment configuration: CLIENT_URL')
 
-for (const origin of frontendOrigins) {
+for (const origin of clientOriginList) {
   let parsedOrigin
   try {
     parsedOrigin = new URL(origin)
@@ -39,6 +40,12 @@ for (const origin of frontendOrigins) {
   if (parsedOrigin.origin !== origin || (result.data.NODE_ENV === 'production' && parsedOrigin.protocol !== 'https:')) {
     throw new Error('Invalid environment configuration: CLIENT_URL')
   }
+}
+
+const nativeAppOrigins = result.data.NATIVE_APP_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean)
+const supportedNativeOrigins = new Set(['capacitor://localhost', 'https://localhost', 'http://localhost'])
+if (!nativeAppOrigins.length || nativeAppOrigins.some((origin) => !supportedNativeOrigins.has(origin))) {
+  throw new Error('Invalid environment configuration: NATIVE_APP_ORIGINS')
 }
 
 if (result.data.NODE_ENV === 'production') {
@@ -58,7 +65,8 @@ if (result.data.NODE_ENV === 'production') {
 
 export const env = {
   ...result.data,
-  FRONTEND_ORIGINS: frontendOrigins,
+  FRONTEND_ORIGINS: [...new Set([...clientOriginList, ...nativeAppOrigins])],
+  NATIVE_APP_ORIGINS: nativeAppOrigins,
   UPLOAD_DIR: result.data.UPLOAD_DIR || './src/uploads',
   COOKIE_SECURE: result.data.COOKIE_SECURE === 'true' || result.data.NODE_ENV === 'production',
 }

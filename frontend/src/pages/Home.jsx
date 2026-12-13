@@ -2,9 +2,11 @@ import { useEffect, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import RouteMap from '../components/RouteMap.jsx'
 import SiteNavbar from '../components/SiteNavbar.jsx'
-import { getCommunityContent, getDashboardData, joinCommunityEvent, searchDirectory } from '../services/api.js'
+import { getActiveTrips, getCommunityContent, getDashboardData, joinCommunityEvent } from '../services/api.js'
+import { watchTrackingUpdates } from '../services/authApi.js'
 import { useAuth } from '../hooks/useAuth.js'
-import { validateSearchQuery } from '../utils/validation.js'
+import { liveTrackingSnapshot } from '../utils/tracking.js'
+import AppStartupLoader from '../components/AppStartupLoader.jsx'
 
 // First action is the highlighted one in the design.
 const QUICK_ACTIONS = [
@@ -33,9 +35,9 @@ const HOME_STYLES = `
 
 .v2-tagline {
   margin: 0;
-  padding: 12px 16px 0;
+  padding: 0.75em 1em 0;
   text-align: center;
-  font-size: 14px;
+  font-size: 0.875rem;
   color: var(--v2-muted);
 }
 
@@ -48,8 +50,8 @@ const HOME_STYLES = `
 /* Each group: a heading row, then its content */
 .v2-section { display: flex; flex-direction: column; gap: 14px; }
 .v2-section-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
-.v2-section-head h2 { margin: 0; font-size: 20px; font-weight: 600; color: var(--v2-ink); }
-.v2-section-head p { margin: 2px 0 0; font-size: 14px; color: var(--v2-muted); }
+.v2-section-head h2 { margin: 0; font-size: 1.25rem; font-weight: 600; color: var(--v2-ink); }
+.v2-section-head p { margin: 2px 0 0; font-size: 0.875rem; color: var(--v2-muted); }
 
 /* ---------- Top row: tracker + route card ---------- */
 .v2-top {
@@ -63,7 +65,7 @@ const HOME_STYLES = `
   display: flex;
   flex-direction: column;
   gap: 20px;
-  padding: 24px;
+  padding: 1.5em;
   background: var(--v2-card);
   border: 1px solid var(--v2-line);
   border-radius: 20px;
@@ -76,29 +78,29 @@ const HOME_STYLES = `
   align-items: center;
   gap: 12px;
 }
-.v2-route-head h2 { margin: 0; font-size: 18px; font-weight: 600; }
-.v2-route-head p { margin: 2px 0 0; font-size: 13px; color: var(--v2-muted); }
+.v2-route-head h2 { margin: 0; font-size: 1.125rem; font-weight: 600; }
+.v2-route-head p { margin: 2px 0 0; font-size: 0.8125rem; color: var(--v2-muted); }
 
 .v2-eta {
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
-  padding: 16px 18px;
+  padding: 1em 1.125em;
   background: var(--v2-bg);
   border-radius: 14px;
 }
-.v2-eta p { margin: 0; font-size: 13px; color: var(--v2-muted); }
+.v2-eta p { margin: 0; font-size: 0.8125rem; color: var(--v2-muted); }
 .v2-eta strong {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  font-size: 56px;
+  font-size: 3.5rem;
   line-height: 1;
   font-weight: 700;
   color: var(--v2-green);
 }
-.v2-eta strong span { font-size: 20px; font-weight: 600; }
-.v2-eta small { font-size: 12px; color: var(--v2-muted); }
+.v2-eta strong span { font-size: 1.25rem; font-weight: 600; }
+.v2-eta small { font-size: 0.75rem; color: var(--v2-muted); }
 
 /* Timeline */
 .v2-stops { list-style: none; margin: 0; padding: 0; }
@@ -134,15 +136,15 @@ const HOME_STYLES = `
 .v2-stops li.is-now > i::before { width: 14px; height: 14px; margin-top: 3px; background: var(--v2-green); }
 .v2-stops li.is-now > i::after { background: var(--v2-green); }
 .v2-stops li.is-last > i::before { border-color: #9bb3a4; }
-.v2-stops li > div { padding-bottom: 14px; }
+.v2-stops li > div { padding-bottom: 0.875em; }
 .v2-stops li:last-child > div { padding-bottom: 0; }
-.v2-stops p { margin: 0; font-size: 15px; }
+.v2-stops p { margin: 0; font-size: 0.9375rem; }
 .v2-stops b { font-weight: 700; }
-.v2-stops small { font-size: 12px; color: var(--v2-muted); }
+.v2-stops small { font-size: 0.75rem; color: var(--v2-muted); }
 
 /* Segmented progress */
 .v2-progress { display: flex; flex-direction: column; gap: 8px; }
-.v2-progress-label { display: flex; justify-content: space-between; font-size: 14px; font-weight: 600; }
+.v2-progress-label { display: flex; justify-content: space-between; font-size: 0.875rem; font-weight: 600; }
 .v2-segments { display: flex; gap: 5px; }
 .v2-segments i { flex: 1; height: 7px; border-radius: 4px; background: var(--v2-track); }
 .v2-segments i.is-done { background: var(--v2-green); }
@@ -153,20 +155,20 @@ const HOME_STYLES = `
   align-items: center;
   gap: 10px;
   min-height: 48px;
-  padding: 0 16px;
+  padding: 0 1em;
   border: 1px solid var(--v2-line);
   border-radius: 12px;
   background: var(--v2-card);
   color: var(--v2-ink);
   font: inherit;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
   text-align: left;
   cursor: pointer;
 }
 .v2-notify svg { color: var(--v2-green); flex: none; }
 .v2-notify span { flex: 1; }
-.v2-notify b { font-size: 13px; font-weight: 600; color: var(--v2-green); }
+.v2-notify b { font-size: 0.8125rem; font-weight: 600; color: var(--v2-green); }
 .v2-notify[aria-pressed='true'] { background: var(--v2-green-soft); border-color: var(--v2-green); }
 
 .v2-route-actions { display: flex; gap: 12px; margin-top: auto; }
@@ -177,31 +179,31 @@ const HOME_STYLES = `
   align-items: center;
   justify-content: center;
   min-height: 48px;
-  padding: 0 24px;
+  padding: 0 1.5em;
   border: 2px solid var(--v2-green);
   border-radius: 12px;
   font: inherit;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
   box-sizing: border-box;
 }
-.v2-route-actions .v2-btn { flex: 1; padding: 0 12px; }
+.v2-route-actions .v2-btn { flex: 1; padding: 0 0.75em; }
 .v2-btn--solid { background: var(--v2-green); color: #fff; }
 .v2-btn--outline { background: var(--v2-card); color: var(--v2-green); }
 .v2-btn:disabled { opacity: 0.6; cursor: progress; }
 
 /* ---------- Status pills (live tracker) ---------- */
 .map-panel > .panel-heading { min-height: 56px; }
-.v2-legend { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 14px 12px 16px; list-style: none; }
+.v2-legend { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0.875em 0.75em 1em; list-style: none; }
 .v2-pill {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  padding: 7px 14px;
+  padding: 0.4375em 0.875em;
   border-radius: 999px;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -210,7 +212,7 @@ const HOME_STYLES = `
 .v2-pill--active { color: #0f5a3c; background: #e0f1e6; }
 .v2-pill--delayed { color: #6b4a00; background: #fdf0cc; }
 .v2-pill--maintenance { color: #8a1c1c; background: #fbe0e0; }
-.v2-pill--live { padding: 7px 14px; font-size: 13px; font-weight: 600; color: #0f5a3c; background: #e0f1e6; }
+.v2-pill--live { padding: 0.4375em 0.875em; font-size: 0.8125rem; font-weight: 600; color: #0f5a3c; background: #e0f1e6; }
 .v2-pill--live i { background: #22a85a; box-shadow: 0 0 0 3px rgba(34, 168, 90, .22); }
 
 /* ---------- Quick actions ---------- */
@@ -224,7 +226,7 @@ const HOME_STYLES = `
   align-items: center;
   gap: 14px;
   min-height: 88px;
-  padding: 16px 18px;
+  padding: 1em 1.125em;
   box-sizing: border-box;
   background: var(--v2-card);
   border: 1px solid var(--v2-line);
@@ -245,8 +247,8 @@ const HOME_STYLES = `
   color: var(--v2-green);
 }
 .v2-action-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.v2-action-copy strong { font-size: 16px; font-weight: 600; line-height: 1.25; }
-.v2-action-copy span { font-size: 14px; line-height: 1.35; color: var(--v2-muted); }
+.v2-action-copy strong { font-size: 1rem; font-weight: 600; line-height: 1.25; }
+.v2-action-copy span { font-size: 0.875rem; line-height: 1.35; color: var(--v2-muted); }
 .v2-action-go {
   flex: none;
   display: grid;
@@ -276,7 +278,7 @@ const HOME_STYLES = `
   display: flex;
   align-items: center;
   gap: 20px;
-  padding: 20px 24px;
+  padding: 1.25em 1.5em;
   background: var(--v2-card);
   border: 1px solid var(--v2-line);
   border-radius: 20px;
@@ -298,29 +300,29 @@ const HOME_STYLES = `
 .v2-stat-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .v2-stat-copy p {
   margin: 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--v2-muted);
 }
-.v2-stat-copy strong { font-size: 36px; font-weight: 700; line-height: 1.1; }
-.v2-stat-copy strong small { font-size: 16px; font-weight: 500; color: var(--v2-muted); }
-.v2-stat-copy span { font-size: 14px; color: var(--v2-muted); }
+.v2-stat-copy strong { font-size: 2.25rem; font-weight: 700; line-height: 1.1; }
+.v2-stat-copy strong small { font-size: 1rem; font-weight: 500; color: var(--v2-muted); }
+.v2-stat-copy span { font-size: 0.875rem; color: var(--v2-muted); }
 
 /* ---------- Clean-up drives ---------- */
 .v2-drives {
   display: flex;
   flex-direction: column;
   gap: 20px;
-  padding: 28px 32px;
+  padding: 1.75em 2em;
   background: var(--v2-card);
   border: 1px solid var(--v2-line);
   border-radius: 20px;
   color: var(--v2-ink);
 }
 .v2-drives-head { display: flex; justify-content: space-between; align-items: center; }
-.v2-drives-head h2 { margin: 0; font-size: 24px; font-weight: 600; }
+.v2-drives-head h2 { margin: 0; font-size: 1.5rem; font-weight: 600; }
 .v2-link { color: var(--v2-green); font-weight: 600; text-decoration: none; }
 
 .v2-drive-list { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
@@ -328,7 +330,7 @@ const HOME_STYLES = `
   display: flex;
   align-items: center;
   gap: 20px;
-  padding: 18px 24px;
+  padding: 1.125em 1.5em;
   border: 1px solid var(--v2-line);
   border-radius: 16px;
 }
@@ -344,19 +346,19 @@ const HOME_STYLES = `
   background: var(--v2-green-soft);
   color: var(--v2-green);
 }
-.v2-date strong { font-size: 32px; font-weight: 700; line-height: 1; }
-.v2-date span { font-size: 14px; font-weight: 600; }
+.v2-date strong { font-size: 2rem; font-weight: 700; line-height: 1; }
+.v2-date span { font-size: 0.875rem; font-weight: 600; }
 .v2-drive-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.v2-drive-info > strong { font-size: 20px; font-weight: 600; }
-.v2-drive-info > span { font-size: 15px; color: var(--v2-muted); }
+.v2-drive-info > strong { font-size: 1.25rem; font-weight: 600; }
+.v2-drive-info > span { font-size: 0.9375rem; color: var(--v2-muted); }
 .v2-drive-meter { align-self: stretch; margin-top: 6px; }
-.v2-drive-meter-label { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; font-weight: 600; }
+.v2-drive-meter-label { display: flex; justify-content: space-between; gap: 8px; font-size: 0.6875rem; font-weight: 600; }
 .v2-bar { height: 8px; margin-top: 6px; border-radius: 4px; background: var(--v2-track); overflow: hidden; }
 .v2-bar i { display: block; height: 100%; border-radius: 4px; background: var(--v2-green); transition: width 0.3s ease; }
 
 /* Event card body: info on the left, Join button on the right */
 .v2-event-body { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
-.v2-event-body .event-info { min-width: 0; padding-bottom: 6px; }
+.v2-event-body .event-info { min-width: 0; padding-bottom: 0.375em; }
 .v2-event-body .v2-join { align-self: flex-start; margin: 0 0 12px 12px; }
 
 /* ---------- Focus & motion ---------- */
@@ -374,8 +376,11 @@ const HOME_STYLES = `
 }
 @media (max-width: 640px) {
   .v2-actions, .v2-stats { grid-template-columns: 1fr; }
-  .v2-drives { padding: 20px 16px; }
-  .v2-drive { flex-wrap: wrap; padding: 16px; }
+  .v2-eta { align-items: flex-start; flex-wrap: wrap; gap: 0.75em; }
+  .v2-eta > div, .v2-eta > small { width: 100%; }
+  .v2-eta strong { overflow-wrap: break-word; font-size: clamp(1.25rem, 6vw, 1.75rem); line-height: 1.15; }
+  .v2-drives { padding: 1.25em 1em; }
+  .v2-drive { flex-wrap: wrap; padding: 1em; }
   .v2-drive-info { flex-basis: calc(100% - 92px); }
   .v2-drive > .v2-btn { width: 100%; }
 }
@@ -396,7 +401,6 @@ function Icon({ name, size = 18 }) {
     case 'users': return <svg {...props}><circle cx="9" cy="8" r="3" /><path d="M3 20v-1a6 6 0 0 1 12 0v1zM16 5a3 3 0 0 1 0 6M18 14a5 5 0 0 1 3 5v1h-3" /></svg>
     case 'chart': return <svg {...props}><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></svg>
     case 'info': return <svg {...props}><circle cx="12" cy="12" r="9" /><path d="M12 11v5M12 8h.01" /></svg>
-    case 'search': return <svg {...props}><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 5 5" /></svg>
     case 'bell': return <svg {...props}><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4" /></svg>
     case 'recycle': return <svg {...props}><path d="M20 12a8 8 0 0 0-14-5.3L4 9M4 4v5h5" /><path d="M4 12a8 8 0 0 0 14 5.3L20 15M20 20v-5h-5" /></svg>
     case 'clipboard': return <svg {...props}><rect x="5" y="4" width="14" height="17" rx="2" /><path d="M9 4V3h6v1M9 13l2 2 4-4" /></svg>
@@ -445,12 +449,13 @@ export default function Home() {
   const { user, status } = useAuth()
   const navigate = useNavigate()
   const [dashboard, setDashboard] = useState(null)
+  const [dashboardLoading, setDashboardLoading] = useState(true)
   const [events, setEvents] = useState([])
+  const [eventsLoading, setEventsLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
-  const [search, setSearch] = useState('')
-  const [searchError, setSearchError] = useState('')
-  const [searchResults, setSearchResults] = useState([])
-  const [searching, setSearching] = useState(false)
+  const [liveTracking, setLiveTracking] = useState(null)
+  const [liveTrackingLoading, setLiveTrackingLoading] = useState(true)
+  const [liveTrackingError, setLiveTrackingError] = useState('')
   const [joinedEvents, setJoinedEvents] = useState([])
   const [joiningEvent, setJoiningEvent] = useState('')
   const [eventError, setEventError] = useState('')
@@ -459,7 +464,10 @@ export default function Home() {
 
   useEffect(() => {
     let active = true
+    let requestPending = false
     async function refreshDashboard() {
+      if (requestPending || document.visibilityState !== 'visible') return
+      requestPending = true
       try {
         const snapshot = await getDashboardData()
         if (active) {
@@ -468,14 +476,22 @@ export default function Home() {
         }
       } catch (error) {
         if (active) setLoadError(error instanceof Error ? error.message : 'Dashboard data is unavailable.')
+      } finally {
+        requestPending = false
+        if (active) setDashboardLoading(false)
       }
     }
 
     refreshDashboard()
-    const timer = window.setInterval(refreshDashboard, 30000)
+    const timer = window.setInterval(refreshDashboard, 60000)
+    const refreshOnVisible = () => {
+      if (document.visibilityState === 'visible') refreshDashboard()
+    }
+    document.addEventListener('visibilitychange', refreshOnVisible)
     return () => {
       active = false
       window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', refreshOnVisible)
     }
   }, [])
 
@@ -491,7 +507,47 @@ export default function Home() {
       .catch((error) => {
         if (active) setEventError(error instanceof Error ? error.message : 'Community events are unavailable.')
       })
+      .finally(() => {
+        if (active) setEventsLoading(false)
+      })
     return () => { active = false }
+  }, [])
+
+  useEffect(() => {
+    let active = true
+    let requestPending = false
+    async function refreshLiveTracking() {
+      if (!active) return
+      if (document.visibilityState !== 'visible' || requestPending) return
+      requestPending = true
+      try {
+        const trips = await getActiveTrips()
+        if (active) {
+          setLiveTracking(liveTrackingSnapshot(trips))
+          setLiveTrackingError('')
+        }
+      } catch (error) {
+        if (active) setLiveTrackingError(error instanceof Error ? error.message : 'Live route data is unavailable.')
+      } finally {
+        requestPending = false
+        if (active) setLiveTrackingLoading(false)
+      }
+    }
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === 'visible') refreshLiveTracking()
+    }
+
+    refreshLiveTracking()
+    const timer = window.setInterval(refreshLiveTracking, 60000)
+    const controller = new AbortController()
+    watchTrackingUpdates(refreshLiveTracking, { signal: controller.signal })
+    document.addEventListener('visibilitychange', refreshWhenVisible)
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      controller.abort()
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
+    }
   }, [])
 
   useEffect(() => {
@@ -509,26 +565,6 @@ export default function Home() {
     })
     return () => window.cancelAnimationFrame(frame)
   }, [location.pathname])
-
-  async function submitSearch(event) {
-    event.preventDefault()
-    const validation = validateSearchQuery(search)
-    if (!validation.valid) {
-      setSearchError(validation.error)
-      setSearchResults([])
-      return
-    }
-    setSearch(validation.value)
-    setSearchError('')
-    setSearching(true)
-    try {
-      setSearchResults(await searchDirectory({ query: validation.value }))
-    } catch (error) {
-      setSearchError(error instanceof Error ? error.message : 'Search is unavailable.')
-    } finally {
-      setSearching(false)
-    }
-  }
 
   async function joinEvent(eventId) {
     if (status !== 'authenticated' || user?.role !== 'RESIDENT') {
@@ -550,55 +586,37 @@ export default function Home() {
     }
   }
 
-  const updatedTime = dashboard
-    ? new Date(dashboard.lastUpdated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  const updatedTime = liveTracking || dashboard
+    ? new Date(liveTracking?.lastUpdated || dashboard.lastUpdated).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
     : '…'
 
-  const activeRoute = dashboard?.activeRoute
-  const streetsTotal = dashboard?.streetsTotal ?? 0
-  const streetsDone = dashboard?.streetsCompleted ?? 0
+  const activeRoute = liveTracking ? liveTracking.activeRoute : dashboard?.activeRoute
+  const streetsTotal = liveTracking?.streetsTotal ?? dashboard?.streetsTotal ?? 0
+  const streetsDone = liveTracking?.streetsCompleted ?? dashboard?.streetsCompleted ?? 0
+  const activeTruckCount = liveTracking?.activeTrucks ?? dashboard?.activeTrucks
   const trucksPercent = dashboard && dashboard.totalTrucks
-    ? (dashboard.activeTrucks / dashboard.totalTrucks) * 100
+    ? (activeTruckCount / dashboard.totalTrucks) * 100
     : 0
+  const quickActions = user?.role === 'RESIDENT'
+    ? [...QUICK_ACTIONS, { icon: 'clipboard', label: 'My requests', description: 'View your request history', to: '/my-requests' }]
+    : QUICK_ACTIONS
+
+  if (dashboardLoading || eventsLoading || liveTrackingLoading) {
+    return <AppStartupLoader message="Loading collection, route, and community data…" />
+  }
 
   return (
     <div className="dashboard-app">
       <style>{HOME_STYLES}</style>
       <SiteNavbar>
         <div className="header-tools">
-          <form className="search-form" role="search" onSubmit={submitSearch} noValidate>
-            <Icon name="search" size={17} />
-            <input
-              aria-label="Search locations, routes, or services"
-              aria-invalid={Boolean(searchError)}
-              aria-describedby={searchError ? 'search-feedback' : undefined}
-              maxLength={65}
-              placeholder="Search location, route, or service..."
-              value={search}
-              onChange={(event) => {
-                const nextValue = event.target.value
-                setSearch(nextValue)
-                setSearchResults([])
-                const result = validateSearchQuery(nextValue)
-                setSearchError(result.valid ? '' : result.error)
-              }}
-            />
-            <button type="submit" aria-label="Submit search" disabled={searching}><Icon name="arrow" size={16} /></button>
-            {(searchError || searchResults.length > 0) && (
-              <div className="search-popover" id="search-feedback" role={searchError ? 'alert' : 'status'}>
-                {searchError ? <p>{searchError}</p> : searchResults.length
-                  ? searchResults.map((item) => <p key={item.label}><span>{item.category}</span>{item.label}</p>)
-                  : <p>No matching services or routes.</p>}
-              </div>
-            )}
-          </form>
           <button type="button" className="notification-button" aria-label="Notifications"><Icon name="bell" size={20} /><i /></button>
         </div>
       </SiteNavbar>
 
       <div className="dashboard-grid">
         <main className="dashboard-main v2-stack">
-          {loadError && <p className="dashboard-error" role="alert">Dashboard update failed: {loadError}</p>}
+          {(loadError || liveTrackingError) && <p className="dashboard-error" role="alert">Dashboard update failed: {loadError || liveTrackingError}</p>}
 
           {/* Tracker + route card */}
           <section className="v2-section" aria-label="Live tracking">
@@ -689,7 +707,7 @@ export default function Home() {
               </div>
             </header>
             <div className="v2-actions">
-            {QUICK_ACTIONS.map((action) => (
+            {quickActions.map((action) => (
               <Link
                 key={action.label}
                 to={action.to}
@@ -716,7 +734,7 @@ export default function Home() {
             <div className="v2-stats">
             <MetricCard
               label="Active trucks"
-              value={dashboard ? String(dashboard.activeTrucks) : '—'}
+              value={dashboard ? String(activeTruckCount) : '—'}
               unit={dashboard ? ` of ${dashboard.totalTrucks}` : ''}
               ringPercent={trucksPercent}
             />

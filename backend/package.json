@@ -12,6 +12,7 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate deploy",
     "db:seed": "prisma db seed",
+    "db:seed:demo": "node prisma/seed-demo.js",
     "test": "node --test"
   },
   "dependencies": {

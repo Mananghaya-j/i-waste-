@@ -12,6 +12,10 @@ export const loginSchema = z.object({
   password: z.string().min(1).max(128),
 }).strict()
 
+export const nativeRefreshTokenSchema = z.object({
+  refreshToken: z.string().min(32).max(256),
+}).strict()
+
 export const changePasswordSchema = z.object({
   currentPassword: z.string().min(1).max(128),
   newPassword: z.string().min(12).max(128),

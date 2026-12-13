@@ -16,6 +16,7 @@ Trip location is derived exclusively from an administrator's trip ticket/checkpo
 - `POST /auth/admin/login` — legacy admin-only endpoint retained for compatibility; the frontend uses the shared `/auth/login` endpoint.
 - `POST /auth/refresh` — rotates the refresh token cookie and returns a new access JWT.
 - `POST /auth/logout` — revokes the refresh token and clears its cookie.
+- `POST /auth/native/login`, `/auth/native/refresh`, `/auth/native/logout` — native-app session endpoints. Native refresh tokens are returned only to the client for Keychain/Keystore storage, rotated on refresh, hashed in the database, and revoked on logout; native requests do not use browser cookies.
 - `POST /auth/email/verify` — consumes a single-use, expiring email verification token.
 - `POST /auth/password/change` — authenticated; body: `currentPassword`, `newPassword`.
 - `POST /auth/password/reset` — privacy-preserving reset preparation response. A mail provider must be configured before this can deliver a reset link; this endpoint never returns a reset token.
@@ -26,18 +27,18 @@ Trip location is derived exclusively from an administrator's trip ticket/checkpo
 - `PATCH /users/:id/password` — super-admin-only; sets a temporary password for a resident or admin account. The account must change it at next sign-in; existing access and refresh sessions are invalidated.
 - `DELETE /users/:id` — super-admin-only; permanently deletes a resident or admin account, but not the acting account or a super-admin account. Deletion is rejected when the account authored trip tickets, announcements, or junkshop reports so operational audit attribution is retained.
 
-Send short-lived access tokens as `Authorization: Bearer <token>`; they remain in frontend memory. Refresh cookies are HttpOnly, SameSite=Strict, path-scoped, and Secure in production. Refresh, logout, and login requests validate the trusted Origin. Roles are `RESIDENT`, `ADMIN`, and `SUPER_ADMIN`. Admins and super-admins have the same access to operational administration, including request handling, fleet and route management, reporting, announcements, personnel, and shared settings. Only super-admins can change account roles or passwords, or delete accounts. Five consecutive invalid password attempts lock resident and admin accounts for 15 minutes. Super-admin accounts are exempt from account lockout; the API's IP-based rate limits still apply.
+Send short-lived access tokens as `Authorization: Bearer <token>`; they remain in frontend memory. Refresh cookies are HttpOnly, SameSite=Strict, path-scoped, and Secure in production. Native refresh tokens are stored in platform secure storage and are never persisted in browser storage. Refresh, logout, and login requests validate the trusted Origin. Exact Capacitor origins `capacitor://localhost`, `https://localhost`, and `http://localhost` are allowed for the native WebViews; other production origins must be explicitly configured as HTTPS `CLIENT_URL` values. Roles are `RESIDENT`, `ADMIN`, and `SUPER_ADMIN`. Admins and super-admins have the same access to operational administration, including request handling, fleet and route management, reporting, announcements, personnel, and shared settings. Only super-admins can change account roles or passwords, or delete accounts. Five consecutive invalid password attempts lock resident and admin accounts for 15 minutes. Super-admin accounts are exempt from account lockout; the API's IP-based rate limits still apply.
 
 Email verification is currently not required for login. The verification endpoint and token model remain available for compatibility, but new resident and admin accounts do not require verification to sign in.
 
 ## Services and tracking
 
-- `GET /trucks`, `GET /routes`, `GET /trips/public`, `GET /trips/:id` — public tracking data. Public truck listings omit QR secrets and public trip history is capped at the latest 100 matching records.
+- `GET /trucks`, `GET /routes`, `GET /trips/public`, `GET /trips/:id` — public tracking data. Public truck listings omit QR secrets and public trip history is capped at the latest 100 matching records. `GET /trips/events` is a public Server-Sent Events stream that signals resident clients to refresh when committed fleet or stop data changes.
 - `GET /trucks/manage` — admin and super-admin fleet data; both roles can manage the full fleet.
 - `GET /trucks/qr/:code` — authenticated admin or super-admin QR verification.
 - `POST /trucks`, `PUT /trucks/:id` — admin or super-admin fleet registration and updates. Both roles can manage any truck and assign it to an active admin. Truck creation returns a QR data URL.
 - `POST /routes`, `PUT /routes/:id`, `GET /routes/manage` — admin or super-admin route/checkpoint maintenance, including inactive routes. Public `GET /routes` continues to list active routes only.
-- `POST /trips`, `POST /trips/:id/checkpoints`, `POST /trips/:id/complete`, `GET /trips` — admin or super-admin trip-ticket operations and historical records for all trucks. History accepts `truckId`, `from`, and `to` filters.
+- `POST /trips`, `POST /trips/:id/checkpoints`, `PATCH /trips/:id/position`, `PATCH /trips/:id/route`, `POST /trips/:id/cancel`, `POST /trips/:id/complete`, `GET /trips` — admin or super-admin trip-ticket operations and historical records for all trucks. Any admin may assign an available Idle or Route Completed truck, manually set any active truck's stop, change its route, or remove it from its route. Dispatch rejects trucks with an active trip or unavailable status. Changing routes cancels the existing ticket and starts a fresh one; removing a truck cancels its active ticket and sets it to Idle. Both keep the old ticket in history. QR check-ins and route completion remain limited to the truck's assigned administrator. `GET /trips/route-changes?truckId=<uuid>` returns audited route-change history for admins.
 - `POST /pickup-requests` — resident, guest, or anonymous pickup submission.
 - `POST /tree-requests` — tree cutting/pruning; multipart `photo` is required. A DENR reference or `denrDocument` may be included for private-land requests but is optional for submission.
 - `POST /waterway-requests` — multipart `photo` is required.
@@ -45,14 +46,15 @@ Email verification is currently not required for login. The verification endpoin
 - `POST /recyclables-requests` — multipart `photos` (1-5) required; stores the resident's material, pickup address, fulfillment, and preferred date.
 - `GET /{pickup-requests|tree-requests|waterway-requests|environmental-reports|recyclables-requests}` — authenticated, paginated list; residents see their own records, admins see all.
 - `GET /{collection}/track/:referenceNo` — public status tracking; does not return reporter contact details.
-- `GET /requests/track/:referenceNo` — public tracker resolving any supported request prefix and returning a status-only history timeline.
-- `PATCH /{collection}/:id/status` — admin status transitions, completion proof uploads, and dispatch assignment. The multipart `assignedPersonnelIds` field accepts comma-separated active personnel roster IDs; an empty value clears current assignments. Completing pickup requests requires actual `measuredWasteKg`, with optional `measuredRecyclablesKg` and `measuredCompostKg` (kilograms). Completing a recyclable request requires `actualCollectedKg`. Environmental reports can be assigned to an active admin with `assignedInvestigatorId`.
-- `GET /notifications`, `PATCH /notifications/:id/read` — authenticated user's notifications.
+- `GET /requests/track/:referenceNo` — public tracker resolving any supported request prefix and returning a status history timeline. Recyclable requests include `salePricePhp` only when an administrator has set a total sale amount; other request types never expose it.
+- `PATCH /{collection}/:id/status` — admin status transitions, completion proof uploads, and dispatch assignment. The multipart `assignedPersonnelIds` field accepts comma-separated active personnel roster IDs; an empty value clears current assignments. Completing pickup requests requires actual `measuredWasteKg`, with optional `measuredRecyclablesKg` and `measuredCompostKg` (kilograms). Completing a recyclable request requires `actualCollectedKg`. Recyclable requests may also receive an optional `salePricePhp` total in PHP (up to two decimal places); sending an empty value clears it. Environmental reports can be assigned to an active admin with `assignedInvestigatorId`.
+- `GET /notifications`, `PATCH /notifications/:id/read` — authenticated user's notifications. Admins and super-admins can open `GET /notifications/stream` as an authenticated Server-Sent Events stream; it delivers committed notifications to the matching account and closes at access-token expiry so the client can refresh and reconnect. In-process delivery is immediate, with a short database-polling fallback for notifications created by another API instance.
 - `GET /attachments/:id` — private attachment download; request owner, or an admin/super-admin with access to the relevant report or request.
 - `GET /public/dashboard` — public aggregate dashboard metrics computed from database requests, trucks, trips, measurements, and resident accounts.
 - `GET /dashboard/stats` — admin and super-admin operational request, pending-approval, complaint, and six-month activity counts, plus active-truck IDs and latest recorded streets.
 - `GET /announcements` — public published events, activity schedules, greetings, announcements, memos, and ordinance references. Signed-in residents receive their RSVP status.
 - `POST /announcements/:id/rsvp` — authenticated resident RSVP for a published community event or activity schedule.
+- `GET /announcements/:id/rsvps?page=1&limit=20` — admin and super-admin paginated attendee names and join times for a community event/activity schedule.
 - `GET /announcements/manage`, `POST /announcements`, `PATCH /announcements/:id`, `DELETE /announcements/:id` — admin and super-admin announcement management. Create/update accepts an optional multipart `image`; an image is public only while linked to a published announcement.
 - `GET /personnel` — admin and super-admin personnel roster.
 - `POST /personnel`, `PATCH /personnel/:id` — add personnel or update their name, position, and active status. Personnel are dispatch records, not login accounts. Existing assignments are retained when a person is deactivated.
@@ -60,6 +62,7 @@ Email verification is currently not required for login. The verification endpoin
 - `GET /reports/analytics?period=weekly|monthly|annually` — admin and super-admin request counts grouped by UTC day for the latest seven days, calendar month for the latest twelve months, or calendar year for the latest five years.
 - `GET /reports/export?type=volumes&month=YYYY-MM[&truckId=<uuid>&household=<address>]&format=csv|xlsx|pdf` — export the filtered monthly volumes. Landfill kilograms are total measured kilograms minus recyclable kilograms.
 - `GET /reports/export?type=pickup|land|water|environmental|trips&format=csv|xlsx|pdf&from=<date>&to=<date>` — admin-permission-protected export, capped at 5,000 records; each export is audited. CSV is the default.
+- `GET /reports/export?type=city-hall&format=csv|xlsx|pdf&from=<date>&to=<date>` — audited comprehensive City Hall summary with service-request statuses, measured collection and recycling totals, fleet activity, and environmental-report counts. It aggregates records and excludes resident names, contact details, and household addresses. Excel downloads use separate sheets; CSV and PDF include labeled sections.
 - `GET /junkshops` — active accredited junkshops, available only to admins with `reports:manage` and super-admins.
 - `POST /junkshops` — register an accredited junkshop with its name, accreditation number, address, and optional contact details. Duplicate accreditation numbers are rejected and the action is audited.
 - `GET /junkshop-reports?page=1&limit=10` — protected recent monthly reports, including material measurements and private supporting-document metadata.
@@ -67,7 +70,7 @@ Email verification is currently not required for login. The verification endpoin
 
 Volume reports include only collections with measurements recorded at completion; historical requests without measurements are not backfilled. Monthly junkshop reports contribute their recorded recyclable weight to diversion totals and, when provided, household/truck breakdowns. Landfill disposal is never reported as a negative value; an overage warning is included when recyclable measurements exceed the recorded collection weight. Household grouping uses the recorded pickup address or report household address.
 
-Request statuses are `SUBMITTED`, `UNDER_REVIEW`, `SCHEDULED`, `IN_PROGRESS`, `COMPLETED`, and `REJECTED`. Truck statuses are `ACTIVE`, `IDLE`, `MAINTENANCE`, and `ROUTE_COMPLETED`. Query list endpoints with `page` (1-based), `limit` (1-100), and optional `status`.
+Request statuses are `SUBMITTED`, `UNDER_REVIEW`, `SCHEDULED`, `IN_PROGRESS`, `COMPLETED`, and `REJECTED`. Truck statuses are `ACTIVE`, `IDLE`, `MAINTENANCE`, `ROUTE_COMPLETED`, and `UNLOADING_LANDFILL`. A truck unloading at the landfill cannot start another trip until an admin marks unloading complete and sets its status to `IDLE`. Query list endpoints with `page` (1-based), `limit` (1-100), and optional `status`.
 
 New request references contain 64 bits of random entropy. Existing 48-bit references remain trackable. Status history starts at submission for new records; for records created before this migration, only submission and the latest known status can be reconstructed because intermediate updates were not stored.
 
@@ -77,7 +80,7 @@ Multipart files are held in memory only for validation, checked against allowed 
 
 ## Local setup
 
-1. Use Node.js 20+ and PostgreSQL. From `backend`, copy `.env.example` to `.env`; set `SERVER_URL`, `CLIENT_URL`, a TLS-enabled `DATABASE_URL`, a strong random `JWT_ACCESS_SECRET` (32+ characters), and initial superadmin values. `FRONTEND_ORIGINS` remains supported for existing environments; `CLIENT_URL` is preferred.
+1. Use Node.js 20+ and PostgreSQL. From `backend`, copy `.env.example` to `.env`; set `SERVER_URL`, `CLIENT_URL`, a TLS-enabled `DATABASE_URL`, a strong random `JWT_ACCESS_SECRET` (32+ characters), and initial superadmin values. `FRONTEND_ORIGINS` remains supported for existing environments; `CLIENT_URL` is preferred. `NATIVE_APP_ORIGINS` defaults to the three exact Capacitor WebView origins documented above.
 2. Install dependencies with `npm install`.
 3. Generate the client and apply migrations with `npm run prisma:generate` and `npm run prisma:migrate`.
 4. Bootstrap the initial superadmin using `npm run db:seed`, then remove the seed credentials from the environment.
@@ -94,4 +97,4 @@ Multipart files are held in memory only for validation, checked against allowed 
 - Monitor structured application logs, database health, rate-limit events, disk usage, and failed authentication; avoid logging credentials, tokens, or report contents.
 - Consider malware scanning for uploads, retention/deletion policies, a formal privacy notice, and a government-approved incident response process.
 
-Email delivery, real-time push delivery, and production object storage require deployment integrations; the API provides audited CSV/XLSX/PDF exports and persisted in-app notifications.
+Email delivery and production object storage require deployment integrations. The notification stream uses in-process delivery plus database polling, so it works across stateless API instances without a separate pub/sub service. Tracking event delivery is process-local; resident clients also refresh active-trip data every 60 seconds to recover updates across API instances or stream interruptions.

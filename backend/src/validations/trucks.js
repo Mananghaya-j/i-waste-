@@ -18,7 +18,7 @@ export const truckSchema = z.object({
 }).strict()
 
 export const truckUpdateSchema = truckSchema.partial().extend({
-  status: z.enum(['ACTIVE', 'IDLE', 'MAINTENANCE', 'ROUTE_COMPLETED']).optional(),
+  status: z.enum(['ACTIVE', 'IDLE', 'MAINTENANCE', 'ROUTE_COMPLETED', 'UNLOADING_LANDFILL']).optional(),
   capacityKg: z.coerce.number().positive().max(100000).nullable().optional(),
   driverName: z.string().trim().max(120).nullable().optional(),
   crew: z.string().trim().max(500).nullable().optional(),
@@ -53,10 +53,19 @@ export const tripSchema = z.object({
 
 export const tripCheckpointSchema = z.object({
   streetName: z.string().trim().min(2).max(160),
+  qrCodeValue: z.string().uuid(),
   completed: z.coerce.boolean().default(false),
 }).strict()
 
-export const truckStatusSchema = z.object({ status: z.enum(['ACTIVE', 'IDLE', 'MAINTENANCE', 'ROUTE_COMPLETED']) }).strict()
+export const tripPositionSchema = z.object({
+  routeCheckpointId: z.string().uuid(),
+}).strict()
+
+export const tripRouteChangeSchema = z.object({
+  routeId: z.string().uuid(),
+}).strict()
+
+export const truckStatusSchema = z.object({ status: z.enum(['ACTIVE', 'IDLE', 'MAINTENANCE', 'ROUTE_COMPLETED', 'UNLOADING_LANDFILL']) }).strict()
 
 export const tripListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -72,6 +81,7 @@ export const tripListQuerySchema = z.object({
 
 export const publicTripListQuerySchema = z.object({
   truckId: z.string().uuid().optional(),
+  status: z.enum(['ACTIVE', 'COMPLETED', 'CANCELLED']).optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
 }).strict().superRefine((query, ctx) => {

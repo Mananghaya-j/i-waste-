@@ -3,9 +3,66 @@ import { defineConfig, loadEnv } from 'vite'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '')
+  const configuredApiUrl = env.VITE_API_URL || env.VITE_API_BASE_URL || '/api'
+
+  if (mode === 'mobile') {
+    let mobileApiUrl
+    try {
+      mobileApiUrl = new URL(configuredApiUrl)
+    } catch {
+      throw new Error('Mobile builds require VITE_API_URL to be an absolute HTTPS API URL.')
+    }
+    if (mobileApiUrl.protocol !== 'https:') {
+      throw new Error('Mobile builds require VITE_API_URL to use HTTPS.')
+    }
+  }
+
+  const apiOrigin = /^https?:\/\//i.test(configuredApiUrl)
+    ? new URL(configuredApiUrl).origin
+    : "'self'"
+  const contentSecurityPolicy = [
+    "default-src 'self'",
+    "base-uri 'self'",
+    "object-src 'none'",
+    "form-action 'self'",
+    "script-src 'self'",
+    `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`,
+    `font-src 'self' data: https://fonts.gstatic.com`,
+    `img-src 'self' data: blob: ${apiOrigin} https://*.tile.openstreetmap.org`,
+    `connect-src 'self' ${apiOrigin} https://*.tile.openstreetmap.org capacitor://localhost https://localhost http://localhost`,
+  ].join('; ')
 
   return {
-    plugins: [react()],
+    oxc: mode === 'production' || mode === 'mobile'
+      ? { dropConsole: true, dropDebugger: true }
+      : false,
+    plugins: [
+      react(),
+      {
+        name: 'i-waste-content-security-policy',
+        transformIndexHtml: {
+          order: 'pre',
+          handler() {
+            return [{
+              tag: 'meta',
+              attrs: { 'http-equiv': 'Content-Security-Policy', content: contentSecurityPolicy },
+              injectTo: 'head',
+            }]
+          },
+        },
+      },
+    ],
+    build: {
+      sourcemap: false,
+      minify: 'oxc',
+      rolldownOptions: {
+        output: {
+          minify: {
+            compress: { dropConsole: true, dropDebugger: true },
+          },
+        },
+      },
+    },
     server: {
       host: '0.0.0.0',
       proxy: {

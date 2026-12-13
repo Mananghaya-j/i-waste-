@@ -4,6 +4,8 @@ import { prisma } from '../database/prisma.js'
 import { writeAudit } from '../utils/audit.js'
 import { AppError, notFound } from '../utils/errors.js'
 import { pagination, paginated } from '../utils/pagination.js'
+import { publishNotification } from './notificationEvents.js'
+import { publishTrackingUpdate } from './trackingEvents.js'
 
 export async function listTrucks(req) {
   const { skip, take, page, limit } = pagination(req.query)
@@ -47,6 +49,7 @@ export async function createTruck(input, req) {
     await writeAudit(tx, req, { action: 'TRUCK_REGISTERED', entityType: 'Truck', entityId: record.id, metadata: { truckId: record.truckId } })
     return record
   })
+  publishTrackingUpdate()
   return { ...truck, qrCode: await QRCode.toDataURL(qrCodeValue) }
 }
 
@@ -57,7 +60,7 @@ export async function updateTruck(id, input, req) {
   }
   const current = await prisma.truck.findUnique({ where: { id } })
   if (!current) throw notFound()
-  const truck = await prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const record = await tx.truck.update({ where: { id }, data: input, include: { admin: { select: { id: true, fullName: true } } } })
     await writeAudit(tx, req, {
       action: input.status ? 'TRUCK_STATUS_UPDATED' : 'TRUCK_UPDATED',
@@ -65,8 +68,9 @@ export async function updateTruck(id, input, req) {
       entityId: id,
       metadata: input.status ? { from: current.status, to: input.status } : {},
     })
+    let notification
     if (input.status && current.status !== input.status && record.adminId) {
-      await tx.notification.create({
+      notification = await tx.notification.create({
         data: {
           userId: record.adminId, type: 'TRUCK_STATUS', title: 'Truck status updated',
           message: `Truck ${record.truckId} status is now ${input.status.toLowerCase().replaceAll('_', ' ')}.`,
@@ -74,9 +78,11 @@ export async function updateTruck(id, input, req) {
         },
       })
     }
-    return record
+    return { record, notification }
   })
-  return truck
+  if (result.notification) publishNotification(result.notification)
+  publishTrackingUpdate()
+  return result.record
 }
 
 export async function lookupQr(qrCodeValue, req) {
@@ -85,6 +91,9 @@ export async function lookupQr(qrCodeValue, req) {
     select: { id: true, truckId: true, plateNumber: true, vehicleType: true, status: true, currentStreet: true, adminId: true },
   })
   if (!truck) throw notFound('Truck QR code was not found.')
+  if (req.user.role === 'ADMIN' && truck.adminId !== req.user.id) {
+    throw new AppError(403, 'This truck is not assigned to your account.', 'TRUCK_NOT_ASSIGNED')
+  }
   await writeAudit(prisma, req, {
     action: 'TRUCK_QR_SCANNED',
     entityType: 'Truck',
@@ -109,7 +118,7 @@ export async function saveRoute(input, req, id) {
     isActive: input.isActive ?? true,
     checkpoints: { create: input.checkpoints.map((checkpoint) => ({ ...checkpoint })) },
   }
-  return prisma.$transaction(async (tx) => {
+  const route = await prisma.$transaction(async (tx) => {
     const route = id
       ? await tx.route.update({
         where: { id },
@@ -128,13 +137,19 @@ export async function saveRoute(input, req, id) {
     })
     return route
   })
+  publishTrackingUpdate()
+  return route
 }
 
 export async function createTrip(input, req) {
-  return prisma.$transaction(async (tx) => {
+  const trip = await prisma.$transaction(async (tx) => {
     const truck = await tx.truck.findUnique({ where: { id: input.truckId } })
     if (!truck) throw notFound('Truck not found.')
-    if (truck.status === 'MAINTENANCE') throw new AppError(409, 'Truck is under maintenance.', 'TRUCK_UNAVAILABLE')
+    if (['MAINTENANCE', 'UNLOADING_LANDFILL'].includes(truck.status)) {
+      throw new AppError(409, truck.status === 'MAINTENANCE'
+        ? 'Truck is under maintenance.'
+        : 'Truck must finish unloading at the landfill before starting another route.', 'TRUCK_UNAVAILABLE')
+    }
     const activeTrip = await tx.tripTicket.findFirst({ where: { truckId: truck.id, status: 'ACTIVE' } })
     if (activeTrip) throw new AppError(409, 'Truck already has an active trip ticket.', 'ACTIVE_TRIP_EXISTS')
     if (input.routeId) {
@@ -154,17 +169,33 @@ export async function createTrip(input, req) {
     await writeAudit(tx, req, { action: 'TRIP_TICKET_CREATED', entityType: 'TripTicket', entityId: trip.id, metadata: { tripNo: trip.tripNo } })
     return trip
   }, { isolationLevel: 'Serializable' })
+  publishTrackingUpdate()
+  return trip
 }
 
 export async function addCheckpoint(tripId, input, req) {
-  return prisma.$transaction(async (tx) => {
+  const checkpoint = await prisma.$transaction(async (tx) => {
     const trip = await tx.tripTicket.findUnique({
       where: { id: tripId },
-      include: { route: { include: { checkpoints: { orderBy: { sequence: 'asc' } } } }, checkpoints: true },
+      include: {
+        truck: { select: { qrCodeValue: true, adminId: true } },
+        route: { include: { checkpoints: { orderBy: { sequence: 'asc' } } } },
+        checkpoints: true,
+      },
     })
     if (!trip || trip.status !== 'ACTIVE') throw notFound('Active trip ticket not found.')
+    if (req.user.role === 'ADMIN' && trip.truck.adminId !== req.user.id) {
+      throw new AppError(403, 'This truck is not assigned to your account.', 'TRUCK_NOT_ASSIGNED')
+    }
+    if (input.qrCodeValue !== trip.truck.qrCodeValue) {
+      throw new AppError(403, 'Scan this truck’s QR code before recording the stop.', 'TRUCK_QR_REQUIRED')
+    }
     const routeCheckpoints = trip.route?.checkpoints || []
-    const routeCheckpoint = routeCheckpoints[trip.checkpoints.length]
+    const currentRouteIndex = trip.checkpoints.reduce((currentIndex, checkpoint) => {
+      const checkpointIndex = routeCheckpoints.findIndex(({ id }) => id === checkpoint.routeCheckpointId)
+      return Math.max(currentIndex, checkpointIndex)
+    }, -1)
+    const routeCheckpoint = routeCheckpoints[currentRouteIndex + 1]
     if (routeCheckpoints.length && (!routeCheckpoint || routeCheckpoint.streetName !== input.streetName)) {
       throw new AppError(409, 'Record the next street in the assigned route.', 'CHECKPOINT_ORDER')
     }
@@ -190,12 +221,206 @@ export async function addCheckpoint(tripId, input, req) {
     })
     return checkpoint
   })
+  publishTrackingUpdate()
+  return checkpoint
+}
+
+export async function setTripPosition(tripId, input, req) {
+  const position = await prisma.$transaction(async (tx) => {
+    const trip = await tx.tripTicket.findUnique({
+      where: { id: tripId },
+      include: {
+        truck: { select: { id: true } },
+        route: { include: { checkpoints: { orderBy: { sequence: 'asc' } } } },
+        checkpoints: true,
+      },
+    })
+    if (!trip || trip.status !== 'ACTIVE') throw notFound('Active trip ticket not found.')
+    if (!trip.route) throw new AppError(409, 'Assign a route before setting the truck location.', 'TRIP_ROUTE_REQUIRED')
+
+    const targetIndex = trip.route.checkpoints.findIndex(({ id }) => id === input.routeCheckpointId)
+    if (targetIndex < 0) {
+      throw new AppError(400, 'Choose a stop on the trip’s assigned route.', 'INVALID_ROUTE_CHECKPOINT')
+    }
+
+    const now = new Date()
+    const checkpointsByRouteId = new Map(
+      trip.checkpoints
+        .filter((checkpoint) => checkpoint.routeCheckpointId)
+        .map((checkpoint) => [checkpoint.routeCheckpointId, checkpoint]),
+    )
+    const earlierCheckpointIds = trip.route.checkpoints.slice(0, targetIndex).map(({ id }) => id)
+    const checkpointIdsToKeep = [...earlierCheckpointIds, input.routeCheckpointId]
+    await tx.tripCheckpoint.deleteMany({
+      where: {
+        tripTicketId: trip.id,
+        OR: [
+          { routeCheckpointId: null },
+          { routeCheckpointId: { notIn: checkpointIdsToKeep } },
+        ],
+      },
+    })
+
+    if (earlierCheckpointIds.length) {
+      await tx.tripCheckpoint.updateMany({
+        where: {
+          tripTicketId: trip.id,
+          routeCheckpointId: { in: earlierCheckpointIds },
+          completed: false,
+        },
+        data: { completed: true, completedAt: now },
+      })
+    }
+
+    const selectedCheckpoint = trip.route.checkpoints[targetIndex]
+    const existing = checkpointsByRouteId.get(selectedCheckpoint.id)
+    if (existing) {
+      await tx.tripCheckpoint.update({
+        where: { id: existing.id },
+        data: { arrivedAt: now, completed: false, completedAt: null },
+      })
+    } else {
+      await tx.tripCheckpoint.create({
+        data: {
+          tripTicketId: trip.id,
+          routeCheckpointId: selectedCheckpoint.id,
+          streetName: selectedCheckpoint.streetName,
+          arrivedAt: now,
+          completed: false,
+        },
+      })
+    }
+
+    await tx.truck.update({
+      where: { id: trip.truck.id },
+      data: { currentStreet: selectedCheckpoint.streetName },
+    })
+    await writeAudit(tx, req, {
+      action: 'TRIP_POSITION_SET',
+      entityType: 'TripTicket',
+      entityId: trip.id,
+      metadata: {
+        tripNo: trip.tripNo,
+        routeCheckpointId: input.routeCheckpointId,
+        streetName: selectedCheckpoint.streetName,
+        routeSequence: selectedCheckpoint.sequence,
+        source: 'ADMIN_MANUAL',
+      },
+    })
+    return {
+      tripId: trip.id,
+      routeCheckpointId: input.routeCheckpointId,
+      streetName: trip.route.checkpoints[targetIndex].streetName,
+      arrivedAt: now,
+      manual: true,
+    }
+  })
+  publishTrackingUpdate()
+  return position
+}
+
+export async function cancelTrip(tripId, req) {
+  const trip = await prisma.$transaction(async (tx) => {
+    const trip = await tx.tripTicket.findUnique({
+      where: { id: tripId },
+      include: { truck: { select: { id: true } } },
+    })
+    if (!trip || trip.status !== 'ACTIVE') throw notFound('Active trip ticket not found.')
+
+    const cancelledAt = new Date()
+    const cancelledTrip = await tx.tripTicket.update({
+      where: { id: trip.id },
+      data: { status: 'CANCELLED', completedAt: cancelledAt },
+    })
+    await tx.truck.update({
+      where: { id: trip.truck.id },
+      data: { status: 'IDLE', currentStreet: null },
+    })
+    await writeAudit(tx, req, {
+      action: 'TRIP_CANCELLED',
+      entityType: 'TripTicket',
+      entityId: trip.id,
+      metadata: { tripNo: trip.tripNo, routeId: trip.routeId, reason: 'ADMIN_REMOVED_FROM_ROUTE' },
+    })
+    return cancelledTrip
+  }, { isolationLevel: 'Serializable' })
+  publishTrackingUpdate()
+  return trip
+}
+
+export async function changeTripRoute(tripId, input, req) {
+  const trip = await prisma.$transaction(async (tx) => {
+    const trip = await tx.tripTicket.findUnique({
+      where: { id: tripId },
+      include: { truck: { select: { id: true, truckId: true } } },
+    })
+    if (!trip || trip.status !== 'ACTIVE') throw notFound('Active trip ticket not found.')
+    if (trip.routeId === input.routeId) {
+      throw new AppError(409, 'Choose a different route for this truck.', 'ROUTE_UNCHANGED')
+    }
+
+    const route = await tx.route.findUnique({
+      where: { id: input.routeId },
+      select: { id: true, name: true, isActive: true },
+    })
+    if (!route) throw notFound('Route not found.')
+    if (!route.isActive) throw new AppError(409, 'Inactive routes cannot be assigned to new trips.', 'ROUTE_INACTIVE')
+
+    const changedAt = new Date()
+    await tx.tripTicket.update({
+      where: { id: trip.id },
+      data: { status: 'CANCELLED', completedAt: changedAt },
+    })
+    const replacementTrip = await tx.tripTicket.create({
+      data: {
+        tripNo: `TT-${randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`,
+        truckId: trip.truck.id,
+        routeId: route.id,
+        createdById: req.user.id,
+      },
+      include: {
+        truck: { select: { id: true, truckId: true } },
+        route: { include: { checkpoints: { orderBy: { sequence: 'asc' } } } },
+      },
+    })
+    await tx.truck.update({
+      where: { id: trip.truck.id },
+      data: { status: 'ACTIVE', currentStreet: null },
+    })
+    await writeAudit(tx, req, {
+      action: 'TRIP_ROUTE_CHANGED',
+      entityType: 'TripTicket',
+      entityId: trip.id,
+      metadata: {
+        previousTripNo: trip.tripNo,
+        previousRouteId: trip.routeId,
+        nextTripId: replacementTrip.id,
+        nextTripNo: replacementTrip.tripNo,
+        nextRouteId: route.id,
+      },
+    })
+    await writeAudit(tx, req, {
+      action: 'TRIP_TICKET_CREATED',
+      entityType: 'TripTicket',
+      entityId: replacementTrip.id,
+      metadata: { tripNo: replacementTrip.tripNo, routeId: route.id, replacedTripId: trip.id },
+    })
+    return replacementTrip
+  }, { isolationLevel: 'Serializable' })
+  publishTrackingUpdate()
+  return trip
 }
 
 export async function completeTrip(tripId, req) {
-  return prisma.$transaction(async (tx) => {
-    const trip = await tx.tripTicket.findUnique({ where: { id: tripId } })
+  const trip = await prisma.$transaction(async (tx) => {
+    const trip = await tx.tripTicket.findUnique({
+      where: { id: tripId },
+      include: { truck: { select: { adminId: true } } },
+    })
     if (!trip || trip.status !== 'ACTIVE') throw notFound('Active trip ticket not found.')
+    if (req.user.role === 'ADMIN' && trip.truck.adminId !== req.user.id) {
+      throw new AppError(403, 'This truck is not assigned to your account.', 'TRUCK_NOT_ASSIGNED')
+    }
     const completedAt = new Date()
     const result = await tx.tripTicket.update({ where: { id: trip.id }, data: { status: 'COMPLETED', completedAt } })
     await tx.tripCheckpoint.updateMany({
@@ -206,6 +431,8 @@ export async function completeTrip(tripId, req) {
     await writeAudit(tx, req, { action: 'TRIP_COMPLETED', entityType: 'TripTicket', entityId: trip.id })
     return result
   })
+  publishTrackingUpdate()
+  return trip
 }
 
 export async function getTrip(id) {
@@ -258,9 +485,70 @@ export async function listTrips(req) {
   return paginated(data, total, page, limit)
 }
 
+export async function listTripRouteChanges(truckId) {
+  const truckTripIds = truckId
+    ? await prisma.tripTicket.findMany({ where: { truckId }, select: { id: true } })
+    : null
+  if (truckTripIds && !truckTripIds.length) return []
+  const audits = await prisma.auditLog.findMany({
+    where: {
+      entityType: 'TripTicket',
+      action: 'TRIP_ROUTE_CHANGED',
+      ...(truckTripIds ? { entityId: { in: truckTripIds.map(({ id }) => id) } } : {}),
+    },
+    ...(truckTripIds ? {} : { take: 500 }),
+    orderBy: { createdAt: 'desc' },
+    select: {
+      id: true,
+      entityId: true,
+      createdAt: true,
+      metadata: true,
+      actor: { select: { fullName: true } },
+    },
+  })
+  const metadataFor = (audit) => (
+    audit.metadata && typeof audit.metadata === 'object' && !Array.isArray(audit.metadata)
+      ? audit.metadata
+      : {}
+  )
+  const tripIds = audits.flatMap((audit) => {
+    const metadata = metadataFor(audit)
+    return [audit.entityId, metadata.nextTripId].filter((id) => typeof id === 'string')
+  })
+  const trips = tripIds.length ? await prisma.tripTicket.findMany({
+    where: { id: { in: [...new Set(tripIds)] } },
+    select: {
+      id: true,
+      tripNo: true,
+      truck: { select: { id: true, truckId: true } },
+      route: { select: { name: true } },
+    },
+  }) : []
+  const tripsById = new Map(trips.map((trip) => [trip.id, trip]))
+
+  return audits.flatMap((audit) => {
+    const metadata = metadataFor(audit)
+    const previousTrip = tripsById.get(audit.entityId)
+    const nextTrip = tripsById.get(metadata.nextTripId)
+    if (!previousTrip || !nextTrip || (truckId && previousTrip.truck.id !== truckId)) return []
+    return [{
+      id: audit.id,
+      changedAt: audit.createdAt,
+      truckId: previousTrip.truck.id,
+      truckCode: previousTrip.truck.truckId,
+      previousTripNo: previousTrip.tripNo,
+      nextTripNo: nextTrip.tripNo,
+      previousRoute: previousTrip.route?.name || 'Unassigned',
+      nextRoute: nextTrip.route?.name || 'Unassigned',
+      changedBy: audit.actor?.fullName || 'Unknown admin',
+    }]
+  })
+}
+
 export async function listPublicTrips(req) {
   const where = {
     ...(req.query.truckId ? { truckId: req.query.truckId } : {}),
+    ...(req.query.status ? { status: req.query.status } : {}),
     ...(req.query.from || req.query.to ? { startedAt: {
       ...(req.query.from ? { gte: req.query.from } : {}),
       ...(req.query.to ? { lte: req.query.to } : {}),

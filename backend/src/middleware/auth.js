@@ -29,6 +29,7 @@ export async function authenticate(req, res, next) {
     return next(new AppError(403, 'Change your temporary password before continuing.', 'PASSWORD_CHANGE_REQUIRED'))
   }
   req.user = user
+  req.accessTokenExpiresAt = payload.exp ? payload.exp * 1000 : null
   return next()
 }
 

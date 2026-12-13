@@ -1,4 +1,5 @@
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { BrowserRouter, HashRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom'
+import { Capacitor } from '@capacitor/core'
 import Home from '../pages/Home.jsx'
 import PickupPage from '../pages/PickupPage.jsx'
 import ServicesPage from '../pages/ServicesPage.jsx'
@@ -13,8 +14,13 @@ import CommunityPage from '../pages/CommunityPage.jsx'
 import ProfilePage from '../pages/ProfilePage.jsx'
 import ServicesHubPage from '../pages/ServicesHubPage.jsx'
 import PasswordChangePage from '../pages/PasswordChangePage.jsx'
+import AboutPage from '../pages/AboutPage.jsx'
+import MyRequestsPage from '../pages/MyRequestsPage.jsx'
 import { useAuth } from '../hooks/useAuth.js'
+import { isAdminResidentView } from '../utils/adminResidentView.js'
 import InstallAppWidget from '../components/InstallAppWidget.jsx'
+import NativeRuntime from '../components/NativeRuntime.jsx'
+import AppStartupLoader from '../components/AppStartupLoader.jsx'
 import '../styles/App.css'
 
 const MODAL_PATHS = new Set(['/login', '/register', '/admin/login', '/profile'])
@@ -28,7 +34,7 @@ function roleHome(role) {
 function ResidentAccess({ children }) {
   const { user, status } = useAuth()
   if (status === 'loading') return <main className="auth-route-loading" role="status">Restoring your session…</main>
-  if (user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN') {
+  if ((user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN') && !isAdminResidentView()) {
     return <Navigate to={roleHome(user.role)} replace />
   }
   return children
@@ -51,13 +57,14 @@ function AppRoutes() {
         <Route path="/" element={<ResidentAccess><Home /></ResidentAccess>} />
         <Route path="/tracking" element={<ResidentAccess><TrackingPage /></ResidentAccess>} />
         <Route path="/request-tracking" element={<ResidentAccess><RequestTrackingPage /></ResidentAccess>} />
+        <Route path="/my-requests" element={<ResidentAccess><MyRequestsPage /></ResidentAccess>} />
         <Route path="/pickup" element={<ResidentAccess><PickupPage /></ResidentAccess>} />
         <Route path="/services" element={<ResidentAccess><ServicesHubPage /></ResidentAccess>} />
         <Route path="/tree-waterways" element={<ResidentAccess><ServicesPage /></ResidentAccess>} />
         <Route path="/recyclables" element={<ResidentAccess><RecyclablesPage /></ResidentAccess>} />
         <Route path="/community" element={<ResidentAccess><CommunityPage /></ResidentAccess>} />
         <Route path="/reports" element={<ResidentAccess><EnvironmentalReportsPage /></ResidentAccess>} />
-        <Route path="/about" element={<ResidentAccess><Home /></ResidentAccess>} />
+        <Route path="/about" element={<AboutPage />} />
         <Route path="/password-change" element={<PasswordChangePage />} />
         <Route path="/admin" element={<AdminPortal />} />
         <Route path="/admin/*" element={<AdminPortal />} />
@@ -78,12 +85,13 @@ function AppRoutes() {
 }
 
 function App() {
+  const Router = Capacitor.isNativePlatform() ? HashRouter : BrowserRouter
   return (
-    <BrowserRouter>
+    <Router>
       <AuthProvider>
         <AppContent />
       </AuthProvider>
-    </BrowserRouter>
+    </Router>
   )
 }
 
@@ -92,10 +100,12 @@ function AppContent() {
   const location = useLocation()
   const adminRoute = location.pathname.startsWith('/admin') || location.pathname.startsWith('/super-admin')
   const modalRoute = MODAL_PATHS.has(location.pathname)
+  if (status === 'loading') return <AppStartupLoader message="Restoring your saved session…" />
   return (
     <>
       <AppRoutes />
-      {!adminRoute && !modalRoute && status !== 'loading' && !['ADMIN', 'SUPER_ADMIN'].includes(user?.role) && <InstallAppWidget />}
+      <NativeRuntime />
+      {Capacitor.getPlatform() !== 'android' && !adminRoute && !modalRoute && status !== 'loading' && !['ADMIN', 'SUPER_ADMIN'].includes(user?.role) && <InstallAppWidget />}
     </>
   )
 }

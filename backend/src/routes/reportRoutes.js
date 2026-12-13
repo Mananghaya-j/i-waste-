@@ -22,7 +22,7 @@ router.get('/analytics', authenticate, requireAdminOrSuperAdmin(), validate({
 
 router.get('/export', authenticate, requireAdminOrSuperAdmin(), validate({
   query: z.object({
-    type: z.enum(['pickup', 'land', 'water', 'environmental', 'trips', 'volumes']),
+    type: z.enum(['pickup', 'land', 'water', 'environmental', 'trips', 'volumes', 'city-hall']),
     format: z.enum(['csv', 'xlsx', 'pdf']).default('csv'),
     from: z.coerce.date().optional(),
     to: z.coerce.date().optional(),

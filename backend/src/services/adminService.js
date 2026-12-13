@@ -319,7 +319,26 @@ export async function dashboardStats() {
     prisma.environmentalReport.groupBy({ by: ['type', 'status'], _count: { _all: true } }),
     prisma.truck.findMany({
       where: { status: 'ACTIVE' },
-      select: { id: true, truckId: true, plateNumber: true, currentStreet: true },
+      select: {
+        id: true,
+        truckId: true,
+        plateNumber: true,
+        currentStreet: true,
+        trips: {
+          where: { status: 'ACTIVE' },
+          take: 1,
+          orderBy: { startedAt: 'desc' },
+          select: {
+            tripNo: true,
+            route: { select: { name: true } },
+            checkpoints: {
+              take: 1,
+              orderBy: { arrivedAt: 'desc' },
+              select: { streetName: true, arrivedAt: true },
+            },
+          },
+        },
+      },
       orderBy: { truckId: 'asc' },
     }),
   ])
@@ -357,7 +376,23 @@ export async function dashboardStats() {
         recyclableRequests: activeRecyclables + pendingRecyclables,
       },
     },
-    trucks: { active: activeTrucks, total: totalTrucks, monitoring: activeTruckMonitoring },
+    trucks: {
+      active: activeTrucks,
+      total: totalTrucks,
+      monitoring: activeTruckMonitoring.map((truck) => {
+        const [trip] = truck.trips
+        const [lastCheckpoint] = trip?.checkpoints || []
+        return {
+          id: truck.id,
+          truckId: truck.truckId,
+          plateNumber: truck.plateNumber,
+          currentStreet: truck.currentStreet,
+          tripNo: trip?.tripNo || null,
+          routeName: trip?.route?.name || null,
+          lastCheckpointAt: lastCheckpoint?.arrivedAt || null,
+        }
+      }),
+    },
     environmentalReports: {
       open: complaints,
       byTypeAndStatus: monthlyReports.map((item) => ({ type: item.type, status: item.status, count: item._count._all })),

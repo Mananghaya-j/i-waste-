@@ -78,3 +78,16 @@ backup/
 *dump*.sql
 *.bacpac
 *.tar.gz
+*.jks
+*.keystore
+*.mobileprovision
+*.xcuserstate
+android/local.properties
+android/.gradle/
+android/**/build/
+ios/Pods/
+ios/DerivedData/
+ios/build/
+ios/**/xcuserdata/
+.capgo_key_v2
+.capgo_key_v2.pub

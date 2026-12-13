@@ -78,12 +78,18 @@ async function recordFailedLogin(user, now) {
   }
 }
 
-async function issueSession(user, res) {
+async function issueSession(user, res, native = false) {
   const refreshToken = randomToken()
   const expiresAt = new Date(Date.now() + env.REFRESH_TOKEN_DAYS * 24 * 60 * 60 * 1000)
   await prisma.refreshToken.create({ data: { tokenHash: hashToken(refreshToken), userId: user.id, expiresAt } })
-  setRefreshCookie(res, refreshToken)
-  return { user: publicUser(user), accessToken: createAccessToken(user), tokenType: 'Bearer', expiresIn: env.JWT_ACCESS_TTL }
+  if (!native) setRefreshCookie(res, refreshToken)
+  return {
+    user: publicUser(user),
+    accessToken: createAccessToken(user),
+    tokenType: 'Bearer',
+    expiresIn: env.JWT_ACCESS_TTL,
+    ...(native ? { refreshToken } : {}),
+  }
 }
 
 export async function register(input, req) {
@@ -97,7 +103,7 @@ export async function register(input, req) {
   return { verificationRequired: false }
 }
 
-export async function login(input, req, res, allowedRoles = null) {
+export async function login(input, req, res, allowedRoles = null, native = false) {
   const user = await prisma.user.findUnique({ where: { email: input.email } })
   const passwordMatches = await bcrypt.compare(input.password, user?.passwordHash || await dummyPasswordHash)
   const now = new Date()
@@ -141,14 +147,18 @@ export async function login(input, req, res, allowedRoles = null) {
   await prisma.auditLog.create({
     data: { actorId: user.id, action: 'LOGIN_SUCCEEDED', entityType: 'User', entityId: user.id, ipAddress: req.ip },
   })
-  return issueSession(user, res)
+  return issueSession(user, res, native)
 }
 
 export function loginAdmin(input, req, res) {
   return login(input, req, res, ['ADMIN', 'SUPER_ADMIN'])
 }
 
-export async function refresh(token, res) {
+export function loginNative(input, req) {
+  return login(input, req, null, null, true)
+}
+
+export async function refresh(token, res, native = false) {
   if (!token) throw new AppError(401, 'Refresh token is required.', 'INVALID_REFRESH_TOKEN')
   const tokenHash = hashToken(token)
   const current = await prisma.refreshToken.findUnique({ where: { tokenHash }, include: { user: true } })
@@ -166,18 +176,30 @@ export async function refresh(token, res) {
     if (revoked.count !== 1) throw new AppError(401, 'Invalid or expired refresh token.', 'INVALID_REFRESH_TOKEN')
     await tx.refreshToken.create({ data: { tokenHash: hashToken(replacement), userId: current.userId, expiresAt } })
   })
-  setRefreshCookie(res, replacement)
-  return { user: publicUser(current.user), accessToken: createAccessToken(current.user), tokenType: 'Bearer', expiresIn: env.JWT_ACCESS_TTL }
+  if (!native) setRefreshCookie(res, replacement)
+  return {
+    user: publicUser(current.user),
+    accessToken: createAccessToken(current.user),
+    tokenType: 'Bearer',
+    expiresIn: env.JWT_ACCESS_TTL,
+    ...(native ? { refreshToken: replacement } : {}),
+  }
 }
 
-export async function logout(token, res) {
+export function refreshNative(token) {
+  return refresh(token, null, true)
+}
+
+export async function logout(token, res, native = false) {
   if (token) {
     await prisma.refreshToken.updateMany({
       where: { tokenHash: hashToken(token), revokedAt: null },
       data: { revokedAt: new Date() },
     })
   }
-  res.clearCookie('refreshToken', { httpOnly: true, secure: env.COOKIE_SECURE, sameSite: 'strict', path: '/api/auth' })
+  if (!native) {
+    res.clearCookie('refreshToken', { httpOnly: true, secure: env.COOKIE_SECURE, sameSite: 'strict', path: '/api/auth' })
+  }
 }
 
 export async function changePassword(userId, input, req) {

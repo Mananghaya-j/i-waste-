@@ -3,7 +3,7 @@
   display: grid;
   min-height: calc(100vh - 62px);
   place-items: center;
-  padding: 36px 20px;
+  padding: 2.25em 1.25em;
   color: #173d2b;
   background:
     radial-gradient(ellipse at 50% 0, rgba(210, 246, 219, .45), transparent 55%),
@@ -29,7 +29,7 @@
 
 /* Left: form */
 .auth-main {
-  padding: 44px 48px;
+  padding: 2.75em 3em;
 }
 
 .auth-brand-logo {
@@ -44,7 +44,7 @@
 .auth-eyebrow {
   margin: 0 0 7px;
   color: #37804e;
-  font-size: 10px;
+  font-size: 0.625rem;
   font-weight: 700;
   letter-spacing: .12em;
 }
@@ -52,7 +52,7 @@
 .auth-card h1 {
   margin: 0;
   color: #0f4a2d;
-  font-size: clamp(26px, 4vw, 32px);
+  font-size: clamp(1.625rem, 4vw, 2rem);
   font-weight: 700;
   line-height: 1.15;
   letter-spacing: -.01em;
@@ -61,7 +61,7 @@
 .auth-description {
   margin: 9px 0 24px;
   color: #5c7063;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.6;
 }
 
@@ -86,7 +86,7 @@
 
 .auth-form label {
   color: #294b36;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
 }
 
@@ -98,13 +98,13 @@
 .auth-form input {
   width: 100%;
   min-height: 46px;
-  padding: 10px 14px;
+  padding: 0.625em 0.875em;
   border: 1px solid #d6e2d9;
   border-radius: 12px;
   color: #183e2a;
   background: #fbfdfb;
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   transition: border-color .18s ease, box-shadow .18s ease;
 }
 
@@ -116,7 +116,7 @@
 .auth-field-hint {
   margin-top: -6px;
   color: #68796e;
-  font-size: 11px;
+  font-size: 0.6875rem;
 }
 
 /* Pill primary button (same as "Start request") */
@@ -132,7 +132,7 @@
   color: #fff;
   background: #14573a;
   font: inherit;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
   cursor: pointer;
   transition: background .18s ease, transform .18s ease;
@@ -161,7 +161,7 @@
 .auth-session-note {
   margin: 0;
   color: #a52c2c;
-  font-size: 12px;
+  font-size: 0.75rem;
   line-height: 1.5;
 }
 
@@ -188,7 +188,7 @@
 .auth-footer {
   margin-top: 22px;
   color: #607466;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .auth-footer a {
@@ -207,7 +207,7 @@
   min-height: 100%;
   overflow: hidden;
   flex-direction: column;
-  padding: 48px 44px 0;
+  padding: 3em 2.75em 0;
   align-items: stretch;
   color: #0f3d27;
   background: linear-gradient(160deg, #a9dc98 0%, #8cca80 55%, #7bbf74 100%);
@@ -222,7 +222,7 @@
   z-index: 1;
   max-width: 320px;
   margin-bottom: 0;
-  padding-top: 40px;
+  padding-top: 2.5em;
 }
 
 .auth-aside-decoration {
@@ -239,7 +239,7 @@
 .auth-aside h2 {
   margin: 0 0 14px;
   color: #0f4a2d;
-  font-size: clamp(22px, 3vw, 28px);
+  font-size: clamp(1.375rem, 3vw, 1.75rem);
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -.01em;
@@ -248,7 +248,7 @@
 .auth-aside p {
   margin: 0 0 22px;
   color: #1c5236;
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.65;
 }
 
@@ -256,11 +256,11 @@
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  padding: 11px 20px;
+  padding: 0.6875em 1.25em;
   border-radius: 999px;
   color: #14573a;
   background: #fff;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
   text-decoration: none;
   box-shadow: 0 6px 18px rgba(2, 45, 28, .12);
@@ -289,7 +289,7 @@
   display: flex;
   flex-direction: column;
   justify-content: center;
-  padding-block: 28px;
+  padding-block: 1.75em;
 }
 .auth-card--login .auth-brand-logo { width: 180px; height: 60px; margin-top: 0; margin-bottom: 6px; }
 .auth-card--login .auth-description { margin-bottom: 8px; }
@@ -335,7 +335,7 @@
   color: #14573a;
   background: rgba(255, 255, 255, .92);
   font: inherit;
-  font-size: 22px;
+  font-size: 1.375rem;
   line-height: 1;
   cursor: pointer;
   transition: background .18s ease;
@@ -347,7 +347,7 @@
 /* Wider dialog for the split layout */
 .app-modal.app-modal--auth { width: min(94vw, 960px); }
 .app-modal--auth .auth-card { width: 100%; border: 0; border-radius: inherit; box-shadow: none; }
-.app-modal--auth .auth-footer { padding-bottom: 4px; }
+.app-modal--auth .auth-footer { padding-bottom: 0.25em; }
 
 .auth-route-loading { min-height: 40vh; display: grid; place-items: center; color: #355443; }
 
@@ -358,17 +358,17 @@
     width: min(100%, 480px);
   }
 
-  .auth-main { padding: 34px 28px 28px; }
+  .auth-main { padding: 2.125em 1.75em 1.75em; }
   .auth-brand-logo { width: 180px; height: 60px; }
-  .auth-card--login .auth-main { padding-block: 26px; }
+  .auth-card--login .auth-main { padding-block: 1.625em; }
 
   /* Panel drops below the form as a compact banner */
   .auth-aside {
-    padding: 26px 28px 30px;
+    padding: 1.625em 1.75em 1.875em;
   }
 
   .auth-aside-copy { max-width: none; }
-  .auth-aside h2 { font-size: 19px; margin-bottom: 8px; }
+  .auth-aside h2 { font-size: 1.1875rem; margin-bottom: 8px; }
   .auth-aside p { margin-bottom: 16px; }
   .auth-art { display: none; }
 
@@ -378,14 +378,14 @@
 @media (max-width: 520px) {
   .auth-page {
     min-height: calc(100vh - 56px);
-    padding: 24px 14px;
+    padding: 1.5em 0.875em;
   }
 
   .auth-card { border-radius: 18px; }
-  .auth-main { padding: 28px 21px 24px; }
-  .auth-card--login .auth-main { padding: 24px 21px; }
+  .auth-main { padding: 1.75em 1.3125em 1.5em; }
+  .auth-card--login .auth-main { padding: 1.5em 1.3125em; }
   .auth-row { grid-template-columns: 1fr; }
-  .auth-aside { padding: 22px 21px 26px; }
+  .auth-aside { padding: 1.375em 1.3125em 1.625em; }
 
   .app-modal.app-modal--auth { width: calc(100vw - 20px); max-height: calc(100vh - 20px); border-radius: 18px; }
 }

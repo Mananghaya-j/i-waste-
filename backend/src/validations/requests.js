@@ -3,6 +3,12 @@ import { z } from 'zod'
 const contact = z.string().trim().min(7).max(24)
 const optionalName = z.string().trim().max(120).optional()
 const requestStatus = z.enum(['SUBMITTED', 'UNDER_REVIEW', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED'])
+const salePricePhp = z.union([
+  z.literal(''),
+  z.string().regex(/^\d{1,8}(?:\.\d{1,2})?$/).transform(Number),
+  z.number().min(0).max(99999999.99)
+    .refine((value) => Math.abs(value * 100 - Math.round(value * 100)) < 1e-8),
+]).optional()
 
 export const pickupSchema = z.object({
   fullName: optionalName,
@@ -90,6 +96,7 @@ export const statusUpdateSchema = z.object({
   measuredRecyclablesKg: z.coerce.number().min(0).max(100000).optional(),
   measuredCompostKg: z.coerce.number().min(0).max(100000).optional(),
   actualCollectedKg: z.coerce.number().min(0).max(100000).optional(),
+  salePricePhp,
 }).strict().superRefine((value, ctx) => {
   if (value.assignedPersonnelIds && new Set(value.assignedPersonnelIds).size !== value.assignedPersonnelIds.length) {
     ctx.addIssue({ code: 'custom', path: ['assignedPersonnelIds'], message: 'A person can only be assigned once.' })
@@ -101,5 +108,5 @@ export const statusUpdateSchema = z.object({
 })
 
 export const referenceSchema = z.object({
-  referenceNo: z.string().trim().regex(/^IW-(PU|TR|WW|ER|RC)-\d{6}-(?:[A-F0-9]{12}|[A-F0-9]{16})$/),
+  referenceNo: z.string().trim().regex(/^(?:IW-(?:PU|TR|WW|ER|RC)-\d{6}-(?:[A-F0-9]{12}|[A-F0-9]{16})|DEMO-(?:PU|TR|WW|ER|RC)-\d{4})$/),
 })

@@ -172,6 +172,7 @@ export default function InstallAppWidget() {
         className="pwa-toggle"
         aria-expanded={open}
         aria-controls="pwa-install-panel"
+        aria-label={open ? 'Close install options' : 'Install i-WASTE app'}
         onClick={() => {
           setError('')
           setOpen((current) => !current)

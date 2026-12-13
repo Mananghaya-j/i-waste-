@@ -48,6 +48,7 @@ enum TruckStatus {
   IDLE
   MAINTENANCE
   ROUTE_COMPLETED
+  UNLOADING_LANDFILL
 }
 
 enum EnvironmentalReportType {
@@ -387,6 +388,7 @@ model RecyclablesRequest {
   materialType       String        @map("material_type") @db.VarChar(80)
   estimatedWeightKg  Decimal?      @map("estimated_weight_kg") @db.Decimal(10, 2)
   actualCollectedKg  Decimal?      @map("actual_collected_kg") @db.Decimal(10, 2)
+  salePricePhp       Decimal?      @map("sale_price_php") @db.Decimal(10, 2)
   pickupAddress      String        @map("pickup_address") @db.VarChar(300)
   fulfillment        String        @db.VarChar(16)
   preferredDate      DateTime      @map("preferred_date") @db.Date

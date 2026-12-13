@@ -29,7 +29,7 @@ export async function publicDashboardStats() {
       include: {
         truck: { select: { truckId: true, plateNumber: true, currentStreet: true } },
         route: { include: { checkpoints: { orderBy: { sequence: 'asc' } } } },
-        checkpoints: { orderBy: { arrivedAt: 'asc' }, select: { streetName: true, completed: true } },
+        checkpoints: { orderBy: { arrivedAt: 'asc' }, select: { streetName: true, completed: true, arrivedAt: true } },
       },
     }),
   ])
@@ -69,6 +69,7 @@ export async function publicDashboardStats() {
       truckId: activeTrip.truck.truckId,
       plateNumber: activeTrip.truck.plateNumber,
       currentStreet,
+      lastCheckpointAt: activeTrip.checkpoints.at(-1)?.arrivedAt || null,
       nextStreet: routeCheckpoints.find(({ state }) => state === 'pending')?.name || null,
       finalStop: plannedStops.at(-1)?.streetName || null,
       checkpoints: routeCheckpoints.filter(({ position }) => position),

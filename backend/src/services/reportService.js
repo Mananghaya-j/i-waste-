@@ -292,6 +292,193 @@ export async function monthlyVolumeReport({ month, truckId, household }) {
   }
 }
 
+function dateBounds(from, to) {
+  const bounds = {}
+  if (from) {
+    const start = new Date(from)
+    start.setUTCHours(0, 0, 0, 0)
+    bounds.gte = start
+  }
+  if (to) {
+    const end = new Date(to)
+    end.setUTCHours(0, 0, 0, 0)
+    end.setUTCDate(end.getUTCDate() + 1)
+    bounds.lt = end
+  }
+  return Object.keys(bounds).length ? bounds : undefined
+}
+
+function dateFilter(field, range) {
+  const bounds = dateBounds(range.from, range.to)
+  return bounds ? { [field]: bounds } : {}
+}
+
+function countRows(service, groups) {
+  return groups.map(({ status, _count }) => ({
+    service,
+    status,
+    requestCount: _count._all,
+  }))
+}
+
+export async function cityHallReport(range = {}) {
+  const requestDate = dateFilter('createdAt', range)
+  const collectionDate = dateFilter('completedAt', range)
+  const tripDate = dateFilter('startedAt', range)
+  const materialDateBounds = dateBounds(range.from, range.to)
+  const materialDate = materialDateBounds
+    ? { report: { is: { reportMonth: materialDateBounds } } }
+    : {}
+  const [
+    pickupsByStatus,
+    treesByStatus,
+    waterwaysByStatus,
+    recyclablesByStatus,
+    environmentalByTypeAndStatus,
+    completedPickups,
+    completedRecyclables,
+    junkshopMaterials,
+    junkshopReportCount,
+    tripsByRouteAndStatus,
+  ] = await Promise.all([
+    prisma.pickupRequest.groupBy({ by: ['status'], where: requestDate, _count: { _all: true } }),
+    prisma.treeRequest.groupBy({ by: ['status'], where: requestDate, _count: { _all: true } }),
+    prisma.waterwayRequest.groupBy({ by: ['status'], where: requestDate, _count: { _all: true } }),
+    prisma.recyclablesRequest.groupBy({ by: ['status'], where: requestDate, _count: { _all: true } }),
+    prisma.environmentalReport.groupBy({
+      by: ['type', 'status'],
+      where: requestDate,
+      _count: { _all: true },
+    }),
+    prisma.pickupRequest.aggregate({
+      where: { status: 'COMPLETED', ...collectionDate },
+      _sum: { measuredWasteKg: true, measuredRecyclablesKg: true, measuredCompostKg: true },
+      _count: { _all: true },
+    }),
+    prisma.recyclablesRequest.aggregate({
+      where: { status: 'COMPLETED', ...collectionDate },
+      _sum: { actualCollectedKg: true, salePricePhp: true },
+      _count: { _all: true },
+    }),
+    prisma.junkshopMaterialEntry.groupBy({
+      by: ['category', 'otherMaterial', 'unit', 'otherUnit'],
+      where: materialDate,
+      _sum: { quantity: true, weightKg: true, volumeM3: true },
+      orderBy: [{ category: 'asc' }, { unit: 'asc' }],
+    }),
+    prisma.junkshopMonthlyReport.count({
+      where: materialDateBounds ? { reportMonth: materialDateBounds } : {},
+    }),
+    prisma.tripTicket.groupBy({
+      by: ['routeId', 'status'],
+      where: tripDate,
+      _count: { _all: true },
+    }),
+  ])
+  const routeIds = [...new Set(tripsByRouteAndStatus.map(({ routeId }) => routeId).filter(Boolean))]
+  const routes = routeIds.length
+    ? await prisma.route.findMany({ where: { id: { in: routeIds } }, select: { id: true, name: true } })
+    : []
+  const routeNames = new Map(routes.map((route) => [route.id, route.name]))
+  const serviceRequests = [
+    ...countRows('Pickup collection', pickupsByStatus),
+    ...countRows('Tree service', treesByStatus),
+    ...countRows('Waterway service', waterwaysByStatus),
+    ...countRows('Recyclables collection', recyclablesByStatus),
+    ...[...new Set(environmentalByTypeAndStatus.map(({ status }) => status))].map((status) => ({
+      service: 'Environmental report',
+      status,
+      requestCount: environmentalByTypeAndStatus
+        .filter((entry) => entry.status === status)
+        .reduce((total, entry) => total + entry._count._all, 0),
+    })),
+  ]
+  const totalRequests = serviceRequests.reduce((total, row) => total + row.requestCount, 0)
+  const completedRequests = serviceRequests
+    .filter(({ status }) => status === 'COMPLETED')
+    .reduce((total, row) => total + row.requestCount, 0)
+  const pickupWasteKg = kilograms(completedPickups._sum.measuredWasteKg)
+  const pickupRecyclablesKg = kilograms(completedPickups._sum.measuredRecyclablesKg)
+  const pickupCompostKg = kilograms(completedPickups._sum.measuredCompostKg)
+  const recyclableRequestKg = kilograms(completedRecyclables._sum.actualCollectedKg)
+  const recyclableSalePhp = kilograms(completedRecyclables._sum.salePricePhp)
+  const materialRows = junkshopMaterials.map(({ category, otherMaterial, unit, otherUnit, _sum }) => ({
+    materialCategory: category,
+    material: category === 'OTHER' ? otherMaterial || 'Other' : category,
+    quantity: kilograms(_sum.quantity),
+    unit: otherUnit || unit,
+    weightKg: kilograms(_sum.weightKg),
+    volumeM3: kilograms(_sum.volumeM3),
+  }))
+  const junkshopRecyclablesKg = materialRows.reduce((total, row) => total + row.weightKg, 0)
+  const tripRows = tripsByRouteAndStatus.map(({ routeId, status, _count }) => ({
+    route: routeNames.get(routeId) || 'Unassigned',
+    status,
+    tripCount: _count._all,
+  }))
+  const period = {
+    from: range.from ? new Date(range.from).toISOString().slice(0, 10) : 'Beginning of available records',
+    to: range.to ? new Date(range.to).toISOString().slice(0, 10) : 'Most recent records',
+  }
+  const collectionRows = [
+    {
+      collectionStream: 'Pickup requests',
+      recordCount: completedPickups._count._all,
+      totalWasteKg: pickupWasteKg,
+      recyclablesKg: pickupRecyclablesKg,
+      compostingKg: pickupCompostKg,
+      landfillKg: calculateLandfillKg(pickupWasteKg, pickupRecyclablesKg).landfillKg,
+      saleAmountPhp: 0,
+    },
+    {
+      collectionStream: 'Recyclables requests',
+      recordCount: completedRecyclables._count._all,
+      totalWasteKg: recyclableRequestKg,
+      recyclablesKg: recyclableRequestKg,
+      compostingKg: 0,
+      landfillKg: 0,
+      saleAmountPhp: recyclableSalePhp,
+    },
+    {
+      collectionStream: 'Junkshop reports',
+      recordCount: junkshopReportCount,
+      totalWasteKg: 0,
+      recyclablesKg: junkshopRecyclablesKg,
+      compostingKg: 0,
+      landfillKg: 0,
+      saleAmountPhp: 0,
+      volumeM3: materialRows.reduce((total, row) => total + row.volumeM3, 0),
+    },
+  ]
+  const overviewRows = [
+    { metric: 'Reporting period start', value: period.from },
+    { metric: 'Reporting period end', value: period.to },
+    { metric: 'Generated at', value: new Date().toISOString() },
+    { metric: 'Total service requests', value: totalRequests },
+    { metric: 'Completed service requests', value: completedRequests },
+    { metric: 'Completed pickup waste (kg)', value: pickupWasteKg },
+    { metric: 'Resident recyclables collected (kg)', value: recyclableRequestKg },
+    { metric: 'Junkshop recyclables recorded (kg)', value: junkshopRecyclablesKg },
+    { metric: 'Recorded recyclable sale amount (PHP)', value: recyclableSalePhp },
+  ]
+  const environmentalRows = environmentalByTypeAndStatus.map(({ type, status, _count }) => ({
+    reportType: type,
+    status,
+    reportCount: _count._all,
+  }))
+
+  return {
+    sheets: [
+      { name: 'Overview', rows: overviewRows },
+      { name: 'Service Requests', rows: serviceRequests },
+      { name: 'Collection Volumes', rows: collectionRows },
+      { name: 'Fleet Activity', rows: tripRows },
+      { name: 'Environmental', rows: environmentalRows },
+      { name: 'Recycling Materials', rows: materialRows },
+    ],
+  }
+}
+
 function volumeReportRows(report) {
   const summary = report.summary
   return [
@@ -355,6 +542,31 @@ export async function renderXlsx(data, columns, type) {
   return Buffer.from(await workbook.xlsx.writeBuffer())
 }
 
+export async function renderMultiSheetXlsx(sheets) {
+  const workbook = new ExcelJS.Workbook()
+  workbook.creator = 'i-WASTE'
+  for (const { name, rows } of sheets) {
+    const sheet = workbook.addWorksheet(name.slice(0, 31))
+    const columns = columnsFor(rows)
+    sheet.columns = columns.map((key) => ({ header: key, key, width: Math.min(Math.max(key.length + 2, 14), 36) }))
+    sheet.addRows(rows.map((record) => Object.fromEntries(columns.map((key) => [key, safeCell(record[key])]))))
+    sheet.views = [{ state: 'frozen', ySplit: 1 }]
+    sheet.getRow(1).font = { bold: true }
+  }
+  return Buffer.from(await workbook.xlsx.writeBuffer())
+}
+
+export function renderMultiSheetCsv(sheets) {
+  const output = []
+  for (const { name, rows } of sheets) {
+    output.push(`"${safeCell(name).replaceAll('"', '""')}"`)
+    const columns = columnsFor(rows)
+    output.push(renderCsv(rows, columns).trimEnd())
+    output.push('')
+  }
+  return `${output.join('\r\n')}\r\n`
+}
+
 export async function renderPdf(data, columns, type) {
   return new Promise((resolve, reject) => {
     const document = new PDFDocument({ size: 'A4', margin: 40, bufferPages: false })
@@ -376,6 +588,32 @@ export async function renderPdf(data, columns, type) {
 }
 
 export async function exportReport(type, format, range, req, filters = {}) {
+  if (type === 'city-hall') {
+    const report = await cityHallReport(range)
+    const rows = report.sheets.flatMap(({ name, rows: sheetRows }) =>
+      sheetRows.length
+        ? sheetRows.map((row) => ({ section: name, ...row }))
+        : [{ section: name, note: 'No records' }],
+    )
+    const columns = columnsFor(rows)
+    const content = format === 'xlsx' ? await renderMultiSheetXlsx(report.sheets)
+      : format === 'pdf' ? await renderPdf(rows, columns, 'city-hall')
+        : Buffer.from(renderMultiSheetCsv(report.sheets), 'utf8')
+    await prisma.$transaction(async (tx) => {
+      await writeAudit(tx, req, {
+        action: 'REPORT_EXPORTED',
+        entityType: 'Report',
+        metadata: {
+          type,
+          format,
+          rowCount: rows.length,
+          sheets: report.sheets.map(({ name }) => name),
+          privacy: 'aggregated',
+        },
+      })
+    })
+    return content
+  }
   if (type === 'volumes') {
     const report = await monthlyVolumeReport(filters)
     const rows = volumeReportRows(report)

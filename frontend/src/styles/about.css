@@ -1,0 +1,90 @@
+.about-page {
+  min-height: calc(100vh - 62px);
+  padding: clamp(1.5em, 6vw, 4em) max(1.125em, calc((100% - 1120px) / 2));
+  color: #173d2b;
+  background: linear-gradient(145deg, #f8fcf5, #eaf4e5);
+}
+
+.about-hero {
+  max-width: 760px;
+  margin: 0 auto 2em;
+  padding: clamp(1.5em, 5vw, 3em);
+  border: 1px solid #d5e6ce;
+  border-radius: 20px;
+  background: #fff;
+  box-shadow: 0 7px 22px rgba(39, 93, 45, .08);
+}
+
+.about-eyebrow {
+  margin: 0 0 9px;
+  color: #398043;
+  font-size: .6875rem;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+
+.about-hero h1 {
+  margin: 0;
+  color: #183e27;
+  font-size: clamp(1.75rem, 5vw, 2.75rem);
+}
+
+.about-hero > p:not(.about-eyebrow) {
+  color: #5a765e;
+  font-size: 1rem;
+  line-height: 1.7;
+}
+
+.about-temporary {
+  display: inline-flex;
+  padding: .5em .75em;
+  border-radius: 999px;
+  color: #315943;
+  background: #eaf4e5;
+  font-size: .75rem;
+  font-weight: 700;
+}
+
+.about-audiences {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 14px;
+  max-width: 1120px;
+  margin: 0 auto;
+}
+
+.about-card {
+  padding: 1.375em;
+  border: 1px solid #d5e6ce;
+  border-radius: 16px;
+  background: #fff;
+}
+
+.about-card h2 {
+  margin: 0 0 .5em;
+  color: #12663a;
+  font-size: 1.125rem;
+}
+
+.about-card p,
+.about-demo-note {
+  color: #5a765e;
+  font-size: .875rem;
+  line-height: 1.65;
+}
+
+.about-card p {
+  margin: 0;
+}
+
+.about-demo-note {
+  max-width: 1120px;
+  margin: 1.25em auto 0;
+}
+
+@media (max-width: 520px) {
+  .about-page {
+    min-height: calc(100vh - 56px);
+    padding: 1.25em .75em;
+  }
+}
