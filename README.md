@@ -105,15 +105,3 @@ Push-Location android
 .\gradlew.bat assembleDebug
 Pop-Location
 ```
-
-For a production Android bundle, set `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` in the protected build environment, then run `.\gradlew.bat bundleRelease` from `android`. To publish an OTA update, push a unique increasing SemVer tag such as `mobile-v1.0.1`; GitHub Actions uses `VITE_API_URL`, `CAPGO_API_KEY` (with bundle-upload permission), and `CAPGO_PRIVATE_KEY`. Do not put signing keys or credentials in the repository.
-
-On macOS, configure the Apple team/signing profile in Xcode, then create an archive with `xcodebuild -workspace ios/App/App.xcworkspace -scheme App -configuration Release -destination 'generic/platform=iOS' -archivePath build/App.xcarchive archive`. Export the signed `.ipa` through Xcode Organizer or `xcodebuild -exportArchive` with an ExportOptions plist configured for your distribution method.
-
-Before store submission:
-
-- Test the signed Android AAB and iOS archive on real devices, including login/refresh, offline transitions, back navigation, and OTA rollback.
-- Review `ios/App/App/PrivacyInfo.xcprivacy` and App Store Connect privacy disclosures against actual data collection and API usage; provide the required privacy/support URLs and permission disclosures.
-- Ensure the app offers useful native functionality beyond a website wrapper. Apple may reject apps that do not meet App Store Review Guideline 4.2; approval cannot be guaranteed.
-
-Capgo checks when the app returns to the foreground and stages updates for the next background transition. The app calls `notifyAppReady()` so failed bundles can be rolled back. OTA updates may contain compatible web assets only; native plugin, permission, or project changes require new signed App Store / Google Play releases. iOS builds/signing require macOS and Xcode.
