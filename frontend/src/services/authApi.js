@@ -19,6 +19,7 @@ let accessToken = null
 let refreshInFlight = null
 let secureStorageReady = null
 const refreshTokenKey = 'refresh-token'
+const BACKEND_ENABLED = false
 
 function ensureSecureStorage() {
   if (!secureStorageReady) {
@@ -56,6 +57,7 @@ async function request(
   { method = 'POST', body, authenticated = false, responseType = 'json' } = {},
   retryNativeAuth = true,
 ) {
+  if (!BACKEND_ENABLED) throw new Error('Backend is disconnected. This action is unavailable in preview mode.')
   const headers = {}
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData
   if (body !== undefined && !isFormData) headers['Content-Type'] = 'application/json'
@@ -245,6 +247,7 @@ export async function authenticatedUpload(path, formData, method = 'PATCH') {
 }
 
 export function restoreSession() {
+  if (!BACKEND_ENABLED) return Promise.resolve(null)
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
       if (isNativeApp) {

@@ -86,19 +86,6 @@ function isValidOptionalDocument(file) {
   )
 }
 
-function isTodayOrFutureDate(value) {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false
-  const date = new Date(`${value}T00:00:00`)
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const exactDate =
-    !Number.isNaN(date.getTime()) &&
-    date.getFullYear() === Number(value.slice(0, 4)) &&
-    date.getMonth() + 1 === Number(value.slice(5, 7)) &&
-    date.getDate() === Number(value.slice(8, 10))
-  return exactDate && date >= today
-}
-
 export function validateSearchQuery(value) {
   if (typeof value !== 'string') return { valid: false, error: 'Enter a text search.' }
   const query = value.trim()
@@ -134,10 +121,11 @@ export function validateModule3PickupRequest(input) {
   if (!['normal', 'special', 'oil'].includes(requestCategory)) {
     return invalid('requestCategory', 'Choose Normal Waste, Special Waste, or Cooking Oil Collection.')
   }
-  if (requestCategory === 'special' && !SPECIAL_WASTE_TYPES.includes(specialWasteType)) {
-    return invalid('specialWasteType', 'Choose a special waste type.')
+  const specialTypes = Array.isArray(specialWasteType) ? specialWasteType : specialWasteType ? [specialWasteType] : []
+  if (requestCategory === 'special' && (!specialTypes.length || specialTypes.some((type) => !SPECIAL_WASTE_TYPES.includes(type)))) {
+    return invalid('specialWasteType', 'Choose one or more special waste types.')
   }
-  if (requestCategory === 'special' && specialWasteType === 'Others' &&
+  if (requestCategory === 'special' && specialTypes.includes('Others') &&
     (typeof otherWaste !== 'string' || hasControlCharacters(otherWaste) || otherWaste.trim().length < 2 ||
       !isSafeText(otherWaste.trim(), DESCRIPTION_CHARACTERS, 120))) {
     return invalid('otherWaste', 'Describe the other waste type (2–120 characters).')
@@ -163,8 +151,8 @@ export function validateModule3PickupRequest(input) {
       contactNumber: contactNumber.trim(),
       address: address.trim(),
       requestCategory,
-      specialWasteType: requestCategory === 'special' ? specialWasteType : '',
-      otherWaste: requestCategory === 'special' && specialWasteType === 'Others' ? otherWaste.trim() : '',
+      specialWasteType: requestCategory === 'special' ? specialTypes : [],
+      otherWaste: requestCategory === 'special' && specialTypes.includes('Others') ? otherWaste.trim() : '',
       oilQuantityLiters: requestCategory === 'oil' ? Number(oilQuantityLiters) : null,
       description: description.trim(),
       photo,
@@ -186,6 +174,7 @@ export function validateTreeMaintenanceRequest(input) {
     hazardDescription,
     denrDocument = null,
     denrDocumentReference = '',
+    instructionsAccepted = false,
     photo,
   } = input
   if (!isValidOptionalName(fullName)) return invalid('fullName', 'Enter a valid name or leave it blank to submit anonymously.')
@@ -195,6 +184,7 @@ export function validateTreeMaintenanceRequest(input) {
     return invalid('location', 'Enter the exact tree location or address (4–160 characters).')
   }
   if (!['private', 'public'].includes(landClassification)) return invalid('landClassification', 'Choose the land classification.')
+  if (instructionsAccepted !== true) return invalid('instructionsAccepted', 'Read and accept the tree service instructions before submitting.')
   if (!['cutting', 'pruning'].includes(requestType)) return invalid('requestType', 'Choose cutting or pruning.')
   if (!isValidOptionalText(treeType, DESCRIPTION_CHARACTERS, 60)) return invalid('treeType', 'Use up to 60 characters for the tree type.')
   if (!isValidOptionalText(denrDocumentReference, DESCRIPTION_CHARACTERS, 120)) {
@@ -237,8 +227,9 @@ export function validateWaterwayCleaningRequest(input) {
     location.trim().length < 4 || !isSafeText(location.trim(), ADDRESS_CHARACTERS, 160)) {
     return invalid('location', 'Enter the exact public canal, drainage, or waterway location.')
   }
-  if (!['Canal or waterway cleaning', 'Drainage cleaning', 'Water waste or clogging'].includes(issueType)) {
-    return invalid('issueType', 'Choose a waterway service type.')
+  const issueTypes = Array.isArray(issueType) ? issueType : [issueType]
+  if (!issueTypes.length || issueTypes.some((type) => !['Canal or waterway cleaning', 'Drainage cleaning', 'Water waste or clogging'].includes(type))) {
+    return invalid('issueType', 'Choose one or more waterway service types.')
   }
   if (typeof description !== 'string' || hasControlCharacters(description) || description.trim().length < 8 ||
     !isSafeText(description.trim(), DESCRIPTION_CHARACTERS, 500)) {
@@ -252,7 +243,7 @@ export function validateWaterwayCleaningRequest(input) {
       fullName: typeof fullName === 'string' ? fullName.trim() || null : null,
       contactNumber: contactNumber.trim(),
       location: location.trim(),
-      issueType,
+      issueType: issueTypes,
       description: description.trim(),
       photo,
     },
@@ -263,50 +254,42 @@ export function validateRecyclablesRequest(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     return invalid('form', 'Enter recyclable material details to continue.')
   }
-  const {
-    fullName = '',
-    contactNumber,
-    materialType,
-    estimatedWeight = '',
-    photos,
-    pickupAddress,
-    fulfillment,
-    preferredDate,
-  } = input
+  const { fullName = '', contactNumber, materials, photos, pickupAddress = '', fulfillment } = input
   if (!isValidOptionalName(fullName)) return invalid('fullName', 'Enter a valid name or leave it blank to submit anonymously.')
   if (!isValidContactNumber(contactNumber)) return invalid('contactNumber', 'Enter a valid contact number with 7–15 digits.')
-  if (!RECYCLABLE_TYPES.includes(materialType)) return invalid('materialType', 'Choose one of the listed recyclable materials.')
-  let weight = null
-  if (estimatedWeight !== '') {
-    if (typeof estimatedWeight !== 'string' && typeof estimatedWeight !== 'number') {
-      return invalid('estimatedWeight', 'Enter the estimated material weight in kilograms.')
-    }
-    weight = Number(estimatedWeight)
-    if (!Number.isFinite(weight) || weight <= 0 || weight > 10000) {
-      return invalid('estimatedWeight', 'Enter a weight greater than 0 and no more than 10,000 kg.')
-    }
+  const allowedTypes = [...RECYCLABLE_TYPES, 'Other']
+  if (!Array.isArray(materials) || !materials.length || materials.length > allowedTypes.length) {
+    return invalid('materials', 'Add at least one recyclable material.')
   }
-  if (!Array.isArray(photos) || photos.length < 1 || photos.length > 5 || photos.some((photo) => !isValidImage(photo))) {
-    return invalid('photos', 'Add 1–5 JPG, PNG, or WebP photos, up to 5 MB each.')
-  }
-  if (typeof pickupAddress !== 'string' || hasControlCharacters(pickupAddress) || pickupAddress.trim().length < 4 ||
-    !isSafeText(pickupAddress.trim(), ADDRESS_CHARACTERS, 160)) {
-    return invalid('pickupAddress', 'Enter the pickup address (4–160 characters).')
+  const materialTypes = new Set()
+  for (const material of materials) {
+    if (!material || !allowedTypes.includes(material.materialType) || materialTypes.has(material.materialType)) {
+      return invalid('materials', 'Choose a different material type for each item.')
+    }
+    materialTypes.add(material.materialType)
+    if (material.materialType === 'Other' && (typeof material.otherMaterialType !== 'string' || material.otherMaterialType.trim().length < 2 || !isSafeText(material.otherMaterialType.trim(), DESCRIPTION_CHARACTERS, 60))) {
+      return invalid('materials', 'Describe the other material (2–60 characters).')
+    }
+    const volume = Number(material.volumeLiters)
+    if (!Number.isFinite(volume) || volume <= 0 || volume > 100000) return invalid('materials', 'Enter a volume greater than 0 and no more than 100,000 liters for each material.')
   }
   if (!['Pickup', 'Drop-off'].includes(fulfillment)) return invalid('fulfillment', 'Choose pickup or drop-off.')
-  if (!isTodayOrFutureDate(preferredDate)) return invalid('preferredDate', 'Choose today or a future date.')
+  if (fulfillment === 'Pickup' && (typeof pickupAddress !== 'string' || hasControlCharacters(pickupAddress) || pickupAddress.trim().length < 4 || !isSafeText(pickupAddress.trim(), ADDRESS_CHARACTERS, 160))) {
+    return invalid('pickupAddress', 'Enter the pickup address (4–160 characters).')
+  }
+  if (fulfillment === 'Pickup' && (!Array.isArray(photos) || photos.length < 1 || photos.length > 5 || photos.some((photo) => !isValidImage(photo)))) {
+    return invalid('photos', 'Add 1–5 JPG, PNG, or WebP photos, up to 5 MB each.')
+  }
 
   return {
     valid: true,
     value: {
       fullName: typeof fullName === 'string' ? fullName.trim() || null : null,
       contactNumber: contactNumber.trim(),
-      materialType,
-      estimatedWeight: weight,
-      photos,
-      pickupAddress: pickupAddress.trim(),
+      materials: materials.map((material) => ({ ...material, otherMaterialType: (material.otherMaterialType || '').trim(), volumeLiters: Number(material.volumeLiters) })),
+      photos: Array.isArray(photos) ? photos : [],
+      pickupAddress: fulfillment === 'Pickup' ? pickupAddress.trim() : '',
       fulfillment,
-      preferredDate,
     },
   }
 }

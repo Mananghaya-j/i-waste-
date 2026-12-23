@@ -1,33 +1,17 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import { AuthContext } from './authContext.js'
-import { loginRequest, logoutRequest, registerRequest, restoreSession } from '../services/authApi.js'
+import { loginRequest, registerRequest } from '../services/authApi.js'
 
 export function AuthProvider({ children }) {
-  const [user, setUser] = useState(null)
-  const [status, setStatus] = useState('loading')
-  const [sessionError, setSessionError] = useState('')
+  const [user, setUser] = useState({ id: 'preview-user', fullName: 'Preview User', role: 'ADMIN', email: 'preview@local' })
+  const [status, setStatus] = useState('authenticated')
+  const [sessionError, setSessionError] = useState('Backend is disconnected. Pages are available in preview mode; data changes are disabled.')
 
   const applySession = useCallback((session) => {
     setUser(session?.user || null)
     setStatus(session ? 'authenticated' : 'anonymous')
     setSessionError('')
   }, [])
-
-  useEffect(() => {
-    let active = true
-    restoreSession()
-      .then((session) => {
-        if (active) applySession(session)
-      })
-      .catch(() => {
-        if (!active) return
-        setStatus('anonymous')
-        setSessionError('We couldn’t connect right now. Please check your connection and try again.')
-      })
-    return () => {
-      active = false
-    }
-  }, [applySession])
 
   const login = useCallback(async (credentials) => {
     const session = await loginRequest(credentials)
@@ -40,12 +24,8 @@ export function AuthProvider({ children }) {
   }, [])
 
   const logout = useCallback(async () => {
-    try {
-      await logoutRequest()
-    } finally {
-      applySession(null)
-    }
-  }, [applySession])
+    setSessionError('Backend is disconnected. The preview session remains active.')
+  }, [])
 
   const updateUser = useCallback((nextUser) => {
     setUser((current) => current ? { ...current, ...nextUser } : current)

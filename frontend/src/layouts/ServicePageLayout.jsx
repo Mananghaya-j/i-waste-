@@ -9,21 +9,24 @@ const SERVICE_MODULES = [
 
 const REQUEST_STATUSES = ['Submitted', 'Under Review', 'Scheduled', 'In Progress', 'Completed']
 
-export default function ServicePageLayout({ module, title, description, children, hub = false, showModuleTabs = true }) {
+export default function ServicePageLayout({ module, title, description, children, hub = false, showBack = false, showModuleTabs = true }) {
   return (
     <div className="service-app">
       <SiteNavbar />
-      <main className="service-main">
+      <main className={`service-main${showBack ? ' service-main--form' : ''}`}>
         {!hub && (
           <>
             <section className="service-intro">
               <p className="service-overline">
                 RESIDENT ENVIRONMENTAL SERVICES{module && <> <span>·</span> {module}</>}
               </p>
-              <h1>{title}</h1>
+              <div className={showBack ? 'service-intro-title-row' : undefined}>
+                <h1>{title}</h1>
+                {showBack && <Link className="service-back-link" to="/services"><span aria-hidden="true">←</span> All services</Link>}
+              </div>
               <p>{description}</p>
             </section>
-            {showModuleTabs && (
+            {showModuleTabs && !showBack && (
               <nav className="service-module-tabs" aria-label="Resident services">
                 {SERVICE_MODULES.map((item) => (
                   <NavLink

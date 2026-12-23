@@ -12,7 +12,7 @@ import AppStartupLoader from '../components/AppStartupLoader.jsx'
 const QUICK_ACTIONS = [
   { icon: 'truck', label: 'Special pickup', description: 'Request waste or oil collection', to: '/pickup', featured: true },
   { icon: 'alert', label: 'Report missed collection', description: 'Tell us if your street was skipped', to: '/reports' },
-  { icon: 'leaf', label: 'Tree & waterway', description: 'Request land or canal service', to: '/tree-waterways' },
+  { icon: 'leaf', label: 'Tree & waterway', description: 'Request land or canal service', to: '/services' },
   { icon: 'recycle', label: 'Sell recyclables', description: 'Arrange a recyclable pickup', to: '/recyclables' },
 ]
 

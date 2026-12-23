@@ -2,7 +2,8 @@ import { BrowserRouter, HashRouter, Navigate, Route, Routes, useLocation } from 
 import { Capacitor } from '@capacitor/core'
 import Home from '../pages/Home.jsx'
 import PickupPage from '../pages/PickupPage.jsx'
-import ServicesPage from '../pages/ServicesPage.jsx'
+import TreeRequestForm from '../pages/TreeRequestForm.jsx'
+import WaterwayRequestForm from '../pages/WaterwayRequestForm.jsx'
 import RecyclablesPage from '../pages/RecyclablesPage.jsx'
 import TrackingPage from '../pages/TrackingPage.jsx'
 import { AuthProvider } from '../context/AuthContext.jsx'
@@ -17,7 +18,7 @@ import PasswordChangePage from '../pages/PasswordChangePage.jsx'
 import AboutPage from '../pages/AboutPage.jsx'
 import MyRequestsPage from '../pages/MyRequestsPage.jsx'
 import { useAuth } from '../hooks/useAuth.js'
-import { isAdminResidentView } from '../utils/adminResidentView.js'
+
 import InstallAppWidget from '../components/InstallAppWidget.jsx'
 import NativeRuntime from '../components/NativeRuntime.jsx'
 import AppStartupLoader from '../components/AppStartupLoader.jsx'
@@ -32,11 +33,8 @@ function roleHome(role) {
 }
 
 function ResidentAccess({ children }) {
-  const { user, status } = useAuth()
-  if (status === 'loading') return <main className="auth-route-loading" role="status">Restoring your session…</main>
-  if ((user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN') && !isAdminResidentView()) {
-    return <Navigate to={roleHome(user.role)} replace />
-  }
+  const { status } = useAuth()
+  if (status === 'loading') return <main className="auth-route-loading" role="status">Restoring your session...</main>
   return children
 }
 
@@ -60,7 +58,9 @@ function AppRoutes() {
         <Route path="/my-requests" element={<ResidentAccess><MyRequestsPage /></ResidentAccess>} />
         <Route path="/pickup" element={<ResidentAccess><PickupPage /></ResidentAccess>} />
         <Route path="/services" element={<ResidentAccess><ServicesHubPage /></ResidentAccess>} />
-        <Route path="/tree-waterways" element={<ResidentAccess><ServicesPage /></ResidentAccess>} />
+        <Route path="/tree" element={<ResidentAccess><TreeRequestForm /></ResidentAccess>} />
+        <Route path="/waterway" element={<ResidentAccess><WaterwayRequestForm /></ResidentAccess>} />
+        <Route path="/tree-waterways" element={<Navigate to="/tree" replace />} />
         <Route path="/recyclables" element={<ResidentAccess><RecyclablesPage /></ResidentAccess>} />
         <Route path="/community" element={<ResidentAccess><CommunityPage /></ResidentAccess>} />
         <Route path="/reports" element={<ResidentAccess><EnvironmentalReportsPage /></ResidentAccess>} />

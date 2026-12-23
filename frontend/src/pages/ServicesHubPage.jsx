@@ -14,7 +14,7 @@ const SERVICES = [
   },
   {
     id: 'tree',
-    to: '/tree-waterways',
+    to: '/tree',
     icon: 'tree',
     title: 'Tree cutting & pruning',
     description: 'Ask for a tree on your land to be trimmed or removed, or report a hazardous tree.',
@@ -23,7 +23,7 @@ const SERVICES = [
   },
   {
     id: 'waterway',
-    to: '/tree-waterways',
+    to: '/waterway',
     icon: 'drop',
     title: 'Canal & waterway cleaning',
     description: 'Report a clogged or dirty public canal, drainage, or waterway so it can be cleared.',
