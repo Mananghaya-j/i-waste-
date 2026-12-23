@@ -9,7 +9,47 @@ import { authenticatedRequest, publicAssetUrl, publicMultipartRequest, publicReq
 
 const delay = (duration = 180) => new Promise((resolve) => setTimeout(resolve, duration))
 let nextDemoReference = 1
-const makeReference = (prefix) => `IW-${prefix}-${String(nextDemoReference++).padStart(6, '0')}`
+const DEMO_REQUESTS_KEY = 'iwaste-demo-request-statuses'
+
+function readDemoRequests() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(DEMO_REQUESTS_KEY) || '[]')
+    return Array.isArray(saved) ? saved.filter((item) => typeof item?.referenceNo === 'string') : []
+  } catch {
+    return []
+  }
+}
+
+// Continue from the saved requests so a page reload never reuses a reference number.
+function makeReference(prefix) {
+  const highest = readDemoRequests().reduce((max, item) => Math.max(max, Number(item.referenceNo.split('-').pop()) || 0), 0)
+  const next = Math.max(nextDemoReference, highest + 1)
+  nextDemoReference = next + 1
+  return `IW-${prefix}-${String(next).padStart(6, '0')}`
+}
+
+function saveDemoRequestStatus(request) {
+  const createdAt = new Date().toISOString()
+  const record = {
+    referenceNo: request.reference,
+    status: request.status,
+    statusHistory: [{ toStatus: request.status, createdAt }],
+  }
+  try {
+    localStorage.setItem(DEMO_REQUESTS_KEY, JSON.stringify([record, ...readDemoRequests()].slice(0, 100)))
+  } catch {
+    // Requests still show their reference if browser storage is unavailable.
+  }
+  return request
+}
+
+export async function trackServiceRequest(reference) {
+  await delay(120)
+  const wanted = reference.trim().toLowerCase()
+  const request = readDemoRequests().find((item) => item.referenceNo.toLowerCase() === wanted)
+  if (request) return request
+  throw new Error('No preview request was found for that number. Track requests submitted on this device while backend mode is off.')
+}
 
 const directory = [
   { label: 'Route B-12 · Rizal St.', category: 'Route' },
@@ -85,7 +125,7 @@ export async function createPickupRequest(input) {
     special: 'Special Waste',
     oil: 'Cooking Oil Collection',
   }[fields.requestCategory]
-  return { reference: makeReference('PU'), status: 'Submitted', truckDispatchGroup, ...payload }
+  return saveDemoRequestStatus({ reference: makeReference('PU'), status: 'Submitted', truckDispatchGroup, ...payload })
 }
 
 export async function createTreeMaintenanceRequest(input) {
@@ -99,7 +139,7 @@ export async function createTreeMaintenanceRequest(input) {
     photo: describeFile(photo),
     denrDocument: describeFile(denrDocument),
   }
-  return { reference: makeReference('TR'), status: 'Submitted', ...payload }
+  return saveDemoRequestStatus({ reference: makeReference('TR'), status: 'Submitted', ...payload })
 }
 
 export async function createWaterwayCleaningRequest(input) {
@@ -108,7 +148,7 @@ export async function createWaterwayCleaningRequest(input) {
   await delay(240)
 
   const { photo, ...fields } = result.value
-  return { reference: makeReference('WW'), status: 'Submitted', ...fields, photo: describeFile(photo) }
+  return saveDemoRequestStatus({ reference: makeReference('WW'), status: 'Submitted', ...fields, photo: describeFile(photo) })
 }
 
 export function estimateRecyclables({ materials }) {
@@ -126,13 +166,13 @@ export async function createRecyclablesRequest(input) {
   await delay(240)
   const { photos, ...fields } = result.value
   const estimate = estimateRecyclables(fields)
-  return {
+  return saveDemoRequestStatus({
     reference: makeReference('RC'),
     status: 'Submitted',
     ...fields,
     photos: photos.map(describeFile),
     estimate,
-  }
+  })
 }
 
 export async function joinCommunityEvent({ eventId }) {

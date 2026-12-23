@@ -1,7 +1,7 @@
-import { useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import SiteNavbar from '../components/SiteNavbar.jsx'
-import { publicRequest } from '../services/authApi.js'
+import { trackServiceRequest } from '../services/api.js'
 import '../styles/requestTracking.css'
 
 function displayStatus(status) {
@@ -13,25 +13,41 @@ function formatPhp(value) {
 }
 
 export default function RequestTrackingPage() {
-  const [searchParams] = useSearchParams()
-  const [referenceNo, setReferenceNo] = useState(searchParams.get('reference') || '')
-  const [request, setRequest] = useState(null)
-  const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [searchParams, setSearchParams] = useSearchParams()
+  const { key: locationKey } = useLocation()
+  // The URL is the single source of truth for which request is being looked up.
+  const query = searchParams.get('reference')?.trim() || ''
+  const [referenceNo, setReferenceNo] = useState(query)
+  const [syncedQuery, setSyncedQuery] = useState(query)
+  const [lookup, setLookup] = useState({ key: null, request: null, error: '' })
 
-  async function submit(event) {
+  // Keep the input in step with Back/Forward and links to another reference.
+  if (syncedQuery !== query) {
+    setSyncedQuery(query)
+    setReferenceNo(query)
+  }
+
+  useEffect(() => {
+    if (!query) return undefined
+    let active = true
+    trackServiceRequest(query)
+      .then((request) => { if (active) setLookup({ key: locationKey, request, error: '' }) })
+      .catch((trackingError) => {
+        if (active) setLookup({ key: locationKey, request: null, error: trackingError.message || 'Unable to find that request.' })
+      })
+    return () => { active = false }
+  }, [query, locationKey])
+
+  const loading = Boolean(query) && lookup.key !== locationKey
+  const request = query && !loading ? lookup.request : null
+  const error = query && !loading ? lookup.error : ''
+
+  function submit(event) {
     event.preventDefault()
-    setError('')
-    setRequest(null)
-    setLoading(true)
-    try {
-      const response = await publicRequest(`/requests/track/${encodeURIComponent(referenceNo.trim())}`)
-      setRequest(response.data)
-    } catch (trackingError) {
-      setError(trackingError.message || 'Unable to find that request.')
-    } finally {
-      setLoading(false)
-    }
+    const value = referenceNo.trim()
+    if (!value) return
+    // Submitting the same number again still refreshes its status.
+    setSearchParams({ reference: value }, { replace: value === query })
   }
 
   return (
@@ -59,7 +75,7 @@ export default function RequestTrackingPage() {
               </div>
               <h2>Status history</h2>
               <ol className="request-timeline">
-                {request.statusHistory.map((item, index) => (
+                {(request.statusHistory || []).map((item, index) => (
                   <li key={`${item.createdAt}-${index}`}>
                     <i aria-hidden="true" />
                     <div><strong>{displayStatus(item.toStatus)}</strong><time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</time></div>
