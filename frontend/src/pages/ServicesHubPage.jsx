@@ -103,8 +103,12 @@ const HUB_STYLES = `
 .sv-step-num { display: grid; flex: none; place-items: center; width: 48px; height: 48px; border: 5px solid #e0f1e6; border-radius: 50%; background: #0f5a3c; color: #fff; font-size: 1.0625rem; font-weight: 700; }
 .sv-step strong, .sv-track-copy h3 { display: block; margin: 0 0 4px; color: #10281c; font-size: 1.0625rem; }
 .sv-step-text { color: #4f6157; font-size: 0.875rem; line-height: 1.5; }
-.sv-track { grid-column: 1 / -1; flex-direction: row; align-items: center; justify-content: space-between; gap: 24px; padding: 22px 24px; border-color: #b7dcc0; background: linear-gradient(135deg, #f1f9ee, #e3f3e8); text-align: left; }
+.sv-track { display: flex; max-width: 1120px; margin: 0 auto 36px; flex-direction: row; align-items: center; justify-content: space-between; gap: 24px; padding: 22px 24px; border: 1px solid #b7dcc0; border-radius: 18px; background: linear-gradient(135deg, #f1f9ee, #e3f3e8); text-align: left; }
 .sv-track-copy { display: flex; align-items: center; gap: 14px; }
+.sv-track-icon { display: grid; width: 48px; height: 48px; flex: none; place-items: center; border-radius: 14px; color: #0f5a3c; background: #e0f1e6; }
+.sv-track-copy p { margin: 0 0 4px; color: #398043; font-size: .625rem; font-weight: 700; letter-spacing: .1em; }
+.sv-track-copy h2 { display: block; margin: 0 0 4px; color: #10281c; font-size: 1.25rem; }
+.sv-track-copy div > span { color: #4f6157; font-size: .8125rem; }
 .sv-track-form { display: flex; width: min(480px, 50%); gap: 8px; }
 .sv-track-form input { min-width: 0; flex: 1; min-height: 46px; padding: 0 14px; border: 1px solid #b7d3bd; border-radius: 12px; color: #10281c; background: #fff; font: inherit; font-size: 1rem; }
 .sv-track-form input:focus { border-color: #38884a; outline: 2px solid rgba(56, 136, 74, .25); }
@@ -131,7 +135,7 @@ const HUB_STYLES = `
 .sv-card-go { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 40px; padding: 0 1em; border-radius: 999px; background: #0f5a3c; color: #fff; font-size: 0.875rem; font-weight: 600; }
 @media (max-width: 860px) { .sv-hub-grid { grid-template-columns: 1fr; } }
 @media (max-width: 820px) { .sv-hero-art { opacity: .55; } .sv-hero-inner { padding: 2.5em 1em; } }
-@media (max-width: 1180px) { .sv-process, .sv-request-list { margin-inline: 16px; } }
+@media (max-width: 1180px) { .sv-process, .sv-track, .sv-request-list { margin-inline: 16px; } }
 @media (max-width: 760px) {
   .sv-steps { grid-template-columns: 1fr; }
   .sv-step { flex-direction: row; align-items: flex-start; text-align: left; }
@@ -187,6 +191,25 @@ function HeroArt() {
             </g>
           ))}
         </g>
+        <g transform="translate(20 -30)">
+          <rect width="34" height="48" rx="8" fill="#f4d35e" />
+          <rect y="12" width="34" height="8" fill="#e0b93a" />
+        </g>
+        <g transform="translate(150 -60)">
+          <path d="M12 0h14v22c10 8 14 20 14 34v38H0V56c0-14 4-26 12-34Z" fill="#2f7d46" />
+          <rect x="10" y="-6" width="18" height="10" rx="3" fill="#1f6b3a" />
+        </g>
+        <g transform="translate(75 -8) rotate(-12)">
+          <rect width="70" height="46" rx="4" fill="#eaf5dc" />
+          <path d="M8 12h54M8 22h54M8 32h34" stroke="#8cc57f" strokeWidth="3" strokeLinecap="round" />
+        </g>
+      </g>
+      <g fill="none" stroke="#3f8f4f" strokeWidth="2" strokeLinecap="round" opacity=".55">
+        <path d="M470 330c-10-60 10-110 50-140 20 60 5 120-50 140Z" />
+        <path d="M470 330c15-45 30-80 50-140" />
+        <path d="M850 340c10-50-5-90-40-115-18 50-10 95 40 115Z" />
+        <path d="M850 340c-10-35-22-68-40-115" />
+        <path d="M380 340c-5-35 5-65 30-85 12 40 2 75-30 85Z" />
       </g>
     </svg>
   )
@@ -223,18 +246,19 @@ export default function ServicesHubPage() {
               <div><strong>{step.title}</strong><span className="sv-step-text">{step.text}</span></div>
             </li>
           ))}
-          <li className="sv-step sv-track">
-            <div className="sv-track-copy">
-              <span className="sv-step-num" aria-hidden="true">{STEPS.length + 1}</span>
-              <div><h3>Track your request</h3><span className="sv-step-text">Enter your reference number to check its status.</span></div>
-            </div>
-            <form className="sv-track-form" onSubmit={openTracking}>
-              <label className="sr-only" htmlFor="service-tracking-reference">Request reference number</label>
-              <input id="service-tracking-reference" value={reference} onChange={(event) => setReference(event.target.value)} placeholder="e.g. IW-PU-000001" minLength={8} maxLength={32} autoComplete="off" required />
-              <button type="submit">Check status <ServiceIcon name="arrow" size={16} /></button>
-            </form>
-          </li>
         </ol>
+      </section>
+
+      <section className="sv-track" aria-labelledby="sv-track-title">
+        <div className="sv-track-copy">
+          <span className="sv-track-icon" aria-hidden="true"><ServiceIcon name="form" size={24} /></span>
+          <div><p>ALREADY SUBMITTED?</p><h2 id="sv-track-title">Track your request</h2><span>Enter your reference number to check its status.</span></div>
+        </div>
+        <form className="sv-track-form" onSubmit={openTracking}>
+          <label className="sr-only" htmlFor="service-tracking-reference">Request reference number</label>
+          <input id="service-tracking-reference" value={reference} onChange={(event) => setReference(event.target.value)} placeholder="e.g. IW-PU-000001" minLength={8} maxLength={32} autoComplete="off" required />
+          <button type="submit">Check status <ServiceIcon name="arrow" size={16} /></button>
+        </form>
       </section>
 
       <section id="sv-services" className="sv-request-list" aria-labelledby="sv-services-title">

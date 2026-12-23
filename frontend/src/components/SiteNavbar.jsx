@@ -4,7 +4,9 @@ import { authenticatedDownload } from '../services/authApi.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { enterAdminView } from '../utils/adminResidentView.js'
 import brandLogo from '../assets/i-WASTE-logo.svg'
+import brandLogoWhite from '../assets/i-WASTE-logo-white.svg'
 import '../styles/authNav.css'
+import '../styles/header.css'
 
 const NAV_ITEMS = [
   { label: 'Home', to: '/' },
@@ -70,6 +72,7 @@ function AuthActions({ backgroundLocation, logoutError }) {
               : user.fullName?.trim().charAt(0).toUpperCase()}
           </span>
           <span>Profile</span>
+          <svg className="auth-nav-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
         </Link>
       ) : (
         <Link className="auth-nav-register" to="/login" state={{ backgroundLocation }}>Sign in or Join</Link>
@@ -93,6 +96,7 @@ export default function SiteNavbar({ children }) {
       setScrolled(window.scrollY > 24)
     }
 
+    updateScrollState()
     window.addEventListener('scroll', updateScrollState, { passive: true })
     return () => window.removeEventListener('scroll', updateScrollState)
   }, [])
@@ -101,7 +105,7 @@ export default function SiteNavbar({ children }) {
     <header className={`site-header${scrolled ? ' site-header--scrolled' : ''}`}>
       <div className="header-brand">
         <Link className="brand-lockup" to="/" aria-label="i-WASTE home">
-          <img className="brand-image" src={brandLogo} alt="i-WASTE — Integrated Waste Access System, Tracking and Education" />
+          <img className="brand-image" src={scrolled ? brandLogoWhite : brandLogo} alt="i-WASTE — Integrated Waste Access System, Tracking and Education" />
         </Link>
       </div>
       <button
