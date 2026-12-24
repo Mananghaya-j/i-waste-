@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, Navigate, useLocation } from 'react-router-dom'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import FleetManagement from '../components/FleetManagement.jsx'
+import AdminDataTable from '../components/AdminDataTable.jsx'
 import { authenticatedDownload, authenticatedEventStream, authenticatedRequest, authenticatedUpload, publicAssetUrl } from '../services/authApi.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { enterResidentView } from '../utils/adminResidentView.js'
@@ -9,6 +10,7 @@ import AppStartupLoader from '../components/AppStartupLoader.jsx'
 import { paginatedData } from '../utils/apiResponse.js'
 import brandLogo from '../assets/i-WASTE-logo.svg'
 import '../styles/admin.css'
+import '../styles/auth.css'
 
 const requestCollections = [
   ['all', 'Show all service requests'],
@@ -38,7 +40,7 @@ const operationSources = [
 const adminNavGroups = [
   ['WORK', ['dashboard', 'requests', 'schedule']],
   ['OPERATIONS', ['fleet']],
-  ['COMMUNITY', ['announcements', 'personnel']],
+  ['COMMUNITY', ['announcements']],
   ['REPORTING', ['reports', 'analytics', 'junkshop']],
   ['ADMINISTRATION', ['users']],
 ]
@@ -48,7 +50,24 @@ const currentMonth = () => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`
 }
 
-function RequestTable({ requests, collection, onUpdate, canUpdateStatus, investigators, trucks, personnel, error, saving }) {
+const adminNavIcons = {
+  dashboard: <><rect x="3" y="3" width="7" height="7" rx="1" /><rect x="14" y="3" width="7" height="7" rx="1" /><rect x="3" y="14" width="7" height="7" rx="1" /><rect x="14" y="14" width="7" height="7" rx="1" /></>,
+  requests: <><path d="M5 4h14v16H5z" /><path d="M8 8h8M8 12h8M8 16h5" /></>,
+  schedule: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+  fleet: <><path d="M3 7h12v11H3zM15 11h4l2 3v4h-6z" /><circle cx="7" cy="19" r="1.5" /><circle cx="18" cy="19" r="1.5" /></>,
+  announcements: <><path d="M4 11v2l13 5V6zM4 11H2v2h2M8 15l2 5h3l-2-4" /><path d="M20 9v6" /></>,
+  personnel: <><circle cx="9" cy="8" r="3" /><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 5a3 3 0 0 1 0 6M18 14a5 5 0 0 1 4 5v1" /></>,
+  reports: <><path d="M4 4h16v16H4zM8 8h8M8 12h8M8 16h5" /></>,
+  analytics: <><path d="M4 20V11h4v9M10 20V4h4v16M16 20v-7h4v7" /></>,
+  junkshop: <><path d="M3 7h18v14H3zM3 7l2-4h14l2 4M8 11h8M8 15h8" /></>,
+  users: <><circle cx="9" cy="8" r="3" /><path d="M3 20v-2a6 6 0 0 1 12 0v2M16 8h5M18.5 5.5v5" /></>,
+}
+
+function AdminNavIcon({ section }) {
+  return <svg className="admin-nav-icon" viewBox="0 0 24 24" aria-hidden="true">{adminNavIcons[section]}</svg>
+}
+
+function RequestTable({ requests, collection, onUpdate, canUpdateStatus, investigators, trucks, personnel, error, saving, serverPagination }) {
   const [selectedRequest, setSelectedRequest] = useState(null)
 
   async function saveRequest(event) {
@@ -60,35 +79,35 @@ function RequestTable({ requests, collection, onUpdate, canUpdateStatus, investi
   const selectedCollection = selectedRequest?.requestCollection || collection
   const serviceLabel = (requestCollection) =>
     requestCollections.find(([value]) => value === requestCollection)?.[1] || 'Service request'
+  const columns = [
+    {
+      id: 'reference', name: 'Reference', sortable: true, minWidth: '150px',
+      selector: (request) => request.referenceNo,
+      cell: (request) => <><button className="admin-request-reference" type="button" onClick={() => setSelectedRequest(request)}>{request.referenceNo}</button><small>{request.anonymous ? 'Anonymous' : request.fullName || 'Name not provided'}</small></>,
+    },
+    { id: 'service', name: 'Service', sortable: true, minWidth: '145px', selector: (request) => serviceLabel(request.requestCollection || collection) },
+    {
+      id: 'request', name: 'Request', grow: 2, minWidth: '200px', sortable: true,
+      selector: (request) => request.location || request.pickupAddress || request.address || request.materialType || request.category || request.type || 'Service request',
+      cell: (request) => <>{request.location || request.pickupAddress || request.address || request.materialType || request.category || request.type || 'Service request'}<small>{request.contactNumber || request.email || ''}</small></>,
+    },
+    { id: 'submitted', name: 'Submitted', sortable: true, minWidth: '150px', selector: (request) => new Date(request.createdAt).getTime(), cell: (request) => new Date(request.createdAt).toLocaleString() },
+    { id: 'status', name: 'Status', sortable: true, minWidth: '130px', selector: (request) => request.status, cell: (request) => <span className={`admin-status-badge admin-status-badge--${statusTone(request)}`}>{request.status.replaceAll('_', ' ')}</span> },
+    { id: 'actions', name: 'Action', width: '115px', cell: (request) => <button className="admin-button admin-button--small" type="button" onClick={() => setSelectedRequest(request)}>Manage</button>, ignoreRowClick: true },
+  ]
 
   return (
     <>
-      <div className="admin-table-wrap">
-        <table className="admin-table admin-request-table">
-          <thead><tr><th>Reference</th><th>Service</th><th>Request</th><th>Submitted</th><th>Status</th><th>Action</th></tr></thead>
-          <tbody>
-            {requests.map((request) => {
-              const requestCollection = request.requestCollection || collection
-              return (
-                <tr key={`${requestCollection}-${request.id}`}>
-                  <td>
-                    <button className="admin-request-reference" type="button" onClick={() => setSelectedRequest(request)}>
-                      {request.referenceNo}
-                    </button>
-                    <small>{request.anonymous ? 'Anonymous' : request.fullName || 'Name not provided'}</small>
-                  </td>
-                  <td>{serviceLabel(requestCollection)}</td>
-                  <td>{request.location || request.pickupAddress || request.address || request.materialType || request.category || request.type || 'Service request'}<small>{request.contactNumber || request.email || ''}</small></td>
-                  <td>{new Date(request.createdAt).toLocaleString()}</td>
-                  <td><span className={`admin-status-badge admin-status-badge--${statusTone(request)}`}>{request.status.replaceAll('_', ' ')}</span></td>
-                  <td><button className="admin-button admin-button--small" type="button" onClick={() => setSelectedRequest(request)}>Manage</button></td>
-                </tr>
-              )
-            })}
-            {!requests.length && <tr><td colSpan="6">No requests found.</td></tr>}
-          </tbody>
-        </table>
-      </div>
+      <AdminDataTable
+        columns={columns}
+        data={requests.map((request) => ({ ...request, tableRowKey: `${request.requestCollection || collection}-${request.id}` }))}
+        keyField="tableRowKey"
+        emptyTitle="No requests found"
+        emptyDetail="Requests matching your filters will appear here."
+        defaultSortFieldId="submitted"
+        defaultSortAsc={false}
+        serverPagination={serverPagination}
+      />
       {selectedRequest && (
         <ModalDialog titleId="admin-request-dialog-title" onClose={() => setSelectedRequest(null)} className="app-modal--admin-request">
           <div className="admin-request-dialog">
@@ -188,14 +207,19 @@ function RequestTable({ requests, collection, onUpdate, canUpdateStatus, investi
 }
 
 function AdminPortal() {
-  const { user, status } = useAuth()
+  const { user, status, logout } = useAuth()
   const location = useLocation()
+  const navigate = useNavigate()
   const superAdmin = user?.role === 'SUPER_ADMIN'
   const isAdministrator = ['ADMIN', 'SUPER_ADMIN'].includes(user?.role)
   const [section, setSection] = useState('dashboard')
   const [navOpen, setNavOpen] = useState(false)
   const [collection, setCollection] = useState('all')
   const [page, setPage] = useState(1)
+  const [tableRowsPerPage, setTableRowsPerPage] = useState(50)
+  const [personnelOpen, setPersonnelOpen] = useState(false)
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const [signingOut, setSigningOut] = useState(false)
   const [result, setResult] = useState(null)
   const [investigators, setInvestigators] = useState([])
   const [trucks, setTrucks] = useState([])
@@ -213,8 +237,31 @@ function AdminPortal() {
   const [startupLoading, setStartupLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const [liveNow, setLiveNow] = useState(() => new Date())
   const visibleSection = section
   const seenNotificationIds = useRef(new Set())
+  const profileMenuRef = useRef(null)
+
+  useEffect(() => {
+    if (!profileMenuOpen) return undefined
+    const closeOnOutsideClick = (event) => {
+      if (!profileMenuRef.current?.contains(event.target)) setProfileMenuOpen(false)
+    }
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setProfileMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    document.addEventListener('keydown', closeOnEscape)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+      document.removeEventListener('keydown', closeOnEscape)
+    }
+  }, [profileMenuOpen])
+
+  useEffect(() => {
+    const clockInterval = window.setInterval(() => setLiveNow(new Date()), 15_000)
+    return () => window.clearInterval(clockInterval)
+  }, [])
 
   const receiveNotification = useCallback((notification) => {
     if (!notification || typeof notification.id !== 'string') {
@@ -348,10 +395,9 @@ function AdminPortal() {
       dashboard: '/dashboard/stats',
       schedule: '/dashboard/stats',
       fleet: '/dashboard/stats',
-      requests: collection === 'all' ? null : `/${collection}?page=${page}&limit=50`,
-      announcements: `/announcements/manage?page=${page}&limit=50`,
-      users: `/users/roles?page=${page}&limit=50`,
-      personnel: '/personnel',
+      requests: collection === 'all' ? null : `/${collection}?page=${page}&limit=${tableRowsPerPage}`,
+      announcements: `/announcements/manage?page=${page}&limit=${tableRowsPerPage}`,
+      users: `/users/roles?page=${page}&limit=${tableRowsPerPage}`,
     }
     if (!endpoints[visibleSection] && !(visibleSection === 'requests' && collection === 'all')) return
     setLoading(true)
@@ -365,7 +411,7 @@ function AdminPortal() {
       const investigatorRequest = visibleSection === 'requests' && ['environmental-reports', 'all'].includes(collection)
         ? authenticatedRequest('/investigators')
         : Promise.resolve({ data: [] })
-      const personnelRequest = ['requests', 'personnel'].includes(visibleSection)
+      const personnelRequest = ['requests', 'users'].includes(visibleSection)
         ? authenticatedRequest('/personnel')
         : Promise.resolve({ data: [] })
       const truckRequest = visibleSection === 'requests' && ['pickup-requests', 'recyclables-requests', 'all'].includes(collection)
@@ -424,7 +470,7 @@ function AdminPortal() {
       setLoading(false)
       setStartupLoading(false)
     }
-  }, [collection, isAdministrator, page, user, visibleSection])
+  }, [collection, isAdministrator, page, tableRowsPerPage, user, visibleSection])
 
   useEffect(() => {
     let active = true
@@ -457,6 +503,18 @@ function AdminPortal() {
       setError(requestError.message || 'The action could not be completed.')
       return false
     }
+  }
+
+  async function signOutFromAdmin() {
+    setSigningOut(true)
+    let logoutError = ''
+    try {
+      await logout()
+    } catch (requestError) {
+      logoutError = requestError instanceof Error ? requestError.message : 'Unable to end your session.'
+    }
+    setProfileMenuOpen(false)
+    navigate('/', { replace: true, state: logoutError ? { logoutError } : null })
   }
 
   async function updateRequest(event, requestCollection, request) {
@@ -526,24 +584,11 @@ function AdminPortal() {
     ['schedule', 'Collection Schedule', canManageRequests],
     ['fleet', 'Fleet Tracking', true],
     ['announcements', 'Announcements', isAdministrator],
-    ['personnel', 'Personnel', true],
     ['reports', 'Reports', canManageReports],
     ['analytics', 'Analytics', canManageReports],
     ['junkshop', 'Junkshop reporting', canManageReports],
     ['users', 'Users', true],
   ]
-  const sectionDescriptions = {
-    dashboard: 'Current requests, priorities, and fleet activity.',
-    requests: 'Review requests and assign staff to service work.',
-    reports: 'Export service and collection data.',
-    schedule: 'Review upcoming collection work.',
-    fleet: 'Manage trucks, routes, and collections.',
-    announcements: 'Publish community updates and events.',
-    personnel: 'Manage the dispatch roster.',
-    analytics: 'Review service and collection trends.',
-    users: 'Manage registered accounts and access.',
-    junkshop: 'Record junkshop reports and materials.',
-  }
   const hasCurrentNotificationData = Boolean(user?.id && notificationDataUserId === user.id)
   const visibleNotifications = hasCurrentNotificationData ? notifications : []
   const visibleIncomingNotification = hasCurrentNotificationData ? incomingNotification : null
@@ -595,6 +640,12 @@ function AdminPortal() {
           <div className="admin-header-title"><h1>Dashboard</h1></div>
         </div>
         <div className="admin-identity">
+          <time className="admin-live-clock" dateTime={liveNow.toISOString()}>
+            {new Intl.DateTimeFormat(undefined, {
+              weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
+              hour: 'numeric', minute: '2-digit',
+            }).format(liveNow).toUpperCase()}
+          </time>
           <div className="admin-notification-control">
             <button
               type="button"
@@ -634,14 +685,22 @@ function AdminPortal() {
               </section>
             )}
           </div>
-          <Link className="admin-profile-link" to="/profile" state={{ backgroundLocation: location }} title={`${user.fullName} · Profile`}>
-            <span className="admin-profile-avatar" aria-hidden="true">
-              {user.profilePhotoAvailable && profilePhoto?.userId === user.id
-                ? <img src={profilePhoto.url} alt="" />
-                : user.fullName?.trim().charAt(0).toUpperCase() || 'A'}
-            </span>
-            <span className="admin-profile-name">Profile</span>
-          </Link>
+          <div className="admin-profile-menu-wrap" ref={profileMenuRef}>
+            <button type="button" className="admin-profile-trigger" aria-haspopup="menu" aria-expanded={profileMenuOpen} aria-controls="admin-profile-menu" aria-label={`Account menu for ${user.fullName}`} onClick={() => setProfileMenuOpen((open) => !open)}>
+              <span className="admin-profile-avatar" aria-hidden="true">
+                {user.profilePhotoAvailable && profilePhoto?.userId === user.id
+                  ? <img src={profilePhoto.url} alt="" />
+                  : user.fullName?.trim().charAt(0).toUpperCase() || "A"}
+              </span>
+              <span className="admin-profile-name">{user.fullName}</span>
+              <svg className="admin-profile-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            </button>
+            {profileMenuOpen && <div className="admin-profile-menu" id="admin-profile-menu" role="menu">
+              <div className="admin-profile-menu__identity"><strong>{user.fullName}</strong><span>{user.email}</span></div>
+              <Link className="admin-profile-menu__item" role="menuitem" to="/profile" state={{ backgroundLocation: location }} onClick={() => setProfileMenuOpen(false)}>Profile</Link>
+              <button className="admin-profile-menu__item admin-profile-menu__item--logout" role="menuitem" type="button" onClick={signOutFromAdmin} disabled={signingOut}>{signingOut ? "Logging out…" : "Log out"}</button>
+            </div>}
+          </div>
           <Link className="admin-view-switch" to="/" onClick={enterResidentView}>Resident view</Link>
         </div>
       </header>
@@ -685,6 +744,7 @@ function AdminPortal() {
                     title={available ? undefined : 'This section is not available for your account.'}
                     onClick={() => selectSection(sectionKey)}
                   >
+                    <AdminNavIcon section={sectionKey} />
                     {label}
                   </button>
                 )
@@ -697,7 +757,6 @@ function AdminPortal() {
             <div>
               <p>ADMINISTRATION</p>
               <h2>{navigation.find(([key]) => key === visibleSection)?.[1]}</h2>
-              <span className="admin-content-description">{sectionDescriptions[visibleSection]}</span>
             </div>
             {loading && <span role="status">Loading…</span>}
           </div>
@@ -730,8 +789,14 @@ function AdminPortal() {
                 personnel={personnel}
                 error={error}
                 saving={loading}
+                serverPagination={collection !== 'all' && result?.pagination ? {
+                  page: result.pagination.page,
+                  totalRows: result.pagination.total,
+                  perPage: tableRowsPerPage,
+                  onPageChange: setPage,
+                  onRowsPerPageChange: (nextPageSize) => { setTableRowsPerPage(nextPageSize); setPage(1) },
+                } : undefined}
               />
-              {collection !== 'all' && <Pagination pagination={result?.pagination} onChange={setPage} />}
             </>
           )}
           {visibleSection === 'reports' && <ReportSection onDownload={downloadReport} />}
@@ -743,25 +808,40 @@ function AdminPortal() {
             <>
               <Announcements
                 announcements={result?.data || []}
+                serverPagination={result?.pagination ? {
+                  page: result.pagination.page,
+                  totalRows: result.pagination.total,
+                  perPage: tableRowsPerPage,
+                  onPageChange: setPage,
+                  onRowsPerPageChange: (nextPageSize) => { setTableRowsPerPage(nextPageSize); setPage(1) },
+                } : undefined}
                 onCreate={(body) => runAction(() => authenticatedUpload('/announcements', body, 'POST'), 'Announcement saved.')}
                 onUpdate={(id, body) => runAction(() => authenticatedRequest(`/announcements/${id}`, { method: 'PATCH', body }), 'Announcement updated.')}
                 onDelete={(id) => runAction(() => authenticatedRequest(`/announcements/${id}`, { method: 'DELETE' }), 'Announcement deleted.')}
                 onLoadAttendees={(id, attendeePage) => authenticatedRequest(`/announcements/${id}/rsvps?page=${attendeePage}&limit=20`)}
               />
-              <Pagination pagination={result?.pagination} onChange={setPage} />
             </>
           )}
-          {visibleSection === 'personnel' && (
-            <PersonnelManagement
-              personnel={result?.data || personnel}
-              onCreate={(body) => runAction(() => authenticatedRequest('/personnel', { method: 'POST', body }), 'Personnel added.')}
-              onUpdate={(id, body) => runAction(() => authenticatedRequest(`/personnel/${id}`, { method: 'PATCH', body }), 'Personnel updated.')}
-            />
-          )}
           {visibleSection === 'users' && (
-            <>
+            <div className="admin-stack">
+              <div className="admin-users-toolbar">
+                <p className="admin-panel-note">Manage user accounts and the personnel roster.</p>
+                <button type="button" className="admin-button admin-add-personnel-button" aria-haspopup="dialog" aria-expanded={personnelOpen} onClick={() => setPersonnelOpen(true)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                  Add personnel
+                </button>
+              </div>
               <UserRoleManagement
                 users={result?.data || []}
+                personnel={personnel}
+                onUpdatePersonnel={(id, body) => runAction(() => authenticatedRequest(`/personnel/${id}`, { method: 'PATCH', body }), 'Personnel updated.')}
+                serverPagination={result?.pagination ? {
+                  page: result.pagination.page,
+                  totalRows: result.pagination.total,
+                  perPage: tableRowsPerPage,
+                  onPageChange: setPage,
+                  onRowsPerPageChange: (nextPageSize) => { setTableRowsPerPage(nextPageSize); setPage(1) },
+                } : undefined}
                 currentUserId={user.id}
                 canManageRoles={superAdmin}
                 canSetPasswords={superAdmin}
@@ -779,8 +859,12 @@ function AdminPortal() {
                   'User account deleted.',
                 )}
               />
-              <Pagination pagination={result?.pagination} onChange={setPage} />
-            </>
+              {personnelOpen && <ModalDialog titleId="admin-personnel-title" onClose={() => setPersonnelOpen(false)} className="app-modal--admin-personnel">
+                <PersonnelManagement
+                  onCreate={(body) => runAction(() => authenticatedRequest('/personnel', { method: 'POST', body }), 'Personnel added.')}
+                />
+              </ModalDialog>}
+            </div>
           )}
         </main>
       </div>
@@ -976,19 +1060,17 @@ function CollectionSchedule({ requests, error }) {
   const scheduled = requests
     .filter((request) => request.status === 'SCHEDULED')
     .sort((a, b) => new Date(a.createdAt) - new Date(b.createdAt))
+  const columns = [
+    { id: 'service', name: 'Service', grow: 1, minWidth: '160px', sortable: true, selector: (request) => activityTitle(request) },
+    { id: 'reference', name: 'Reference', minWidth: '150px', sortable: true, selector: (request) => request.referenceNo },
+    { id: 'location', name: 'Location', grow: 1.5, minWidth: '200px', sortable: true, selector: (request) => requestLocation(request) },
+    { id: 'scheduled', name: 'Scheduled', minWidth: '170px', sortable: true, selector: (request) => new Date(request.scheduledAt || request.createdAt).getTime(), cell: (request) => new Date(request.scheduledAt || request.createdAt).toLocaleString() },
+    { id: 'status', name: 'Status', width: '140px', sortable: true, selector: (request) => request.status, cell: (request) => <StatusBadge record={request} /> },
+  ]
   return (
-    <section className="admin-dashboard-panel admin-schedule-panel" aria-labelledby="admin-schedule-title">
-      <div className="admin-panel-heading">
-        <h3 id="admin-schedule-title">Scheduled service requests</h3>
-        <span className="admin-panel-count">{scheduled.length} scheduled</span>
-      </div>
+    <section className="admin-dashboard-panel admin-schedule-panel" aria-label="Collection schedule">
       {error && <p className="admin-message admin-message--error" role="alert">{error}</p>}
-      {scheduled.length ? scheduled.map((request) => (
-        <article className="admin-schedule-item" key={`${request.operationKind}-${request.id}`}>
-          <div><strong>{activityTitle(request)}</strong><small>{request.referenceNo} · {requestLocation(request)}</small></div>
-          <StatusBadge record={request} />
-        </article>
-      )) : <p className="admin-panel-empty">No scheduled requests are available in the current activity window.</p>}
+      <AdminDataTable columns={columns} data={scheduled.map((request) => ({ ...request, tableRowKey: `${request.operationKind}-${request.id}` }))} keyField="tableRowKey" emptyTitle="No scheduled requests" emptyDetail="Scheduled service requests will appear here when available." defaultSortFieldId="scheduled" />
     </section>
   )
 }
@@ -1269,24 +1351,17 @@ function MonthlyVolumeReports() {
 }
 
 function JunkshopMaterialsTable({ rows, kg }) {
+  const columns = [
+    { id: 'junkshop', name: 'Junkshop', grow: 1.3, sortable: true, selector: (row) => row.junkshopName, cell: (row) => <>{row.junkshopName}<small>{row.accreditationNumber}</small></> },
+    { id: 'material', name: 'Material', sortable: true, selector: (row) => row.materialName, cell: (row) => <>{row.materialName}<small>{row.category.replaceAll('_', ' ')}</small></> },
+    { id: 'quantity', name: 'Quantity', sortable: true, selector: (row) => Number(row.quantity), cell: (row) => <>{Number(row.quantity).toLocaleString()} {(row.unit === 'OTHER' ? row.otherUnit || 'other' : row.unit).toLowerCase()}</> },
+    { id: 'weight', name: 'Weight', sortable: true, selector: (row) => Number(row.weightKg), cell: (row) => kg(row.weightKg) },
+    { id: 'volume', name: 'Volume', sortable: true, selector: (row) => Number(row.volumeM3), cell: (row) => `${Number(row.volumeM3).toLocaleString(undefined, { maximumFractionDigits: 3 })} m³` },
+  ]
   return (
     <section>
       <h3>Junkshop monthly recyclable breakdown</h3>
-      <div className="admin-table-wrap"><table className="admin-table">
-        <thead><tr><th>Junkshop</th><th>Material</th><th>Quantity</th><th>Weight</th><th>Volume</th></tr></thead>
-        <tbody>
-          {rows.map((row) => (
-            <tr key={`${row.accreditationNumber}-${row.category}-${row.materialName}-${row.unit}`}>
-              <td>{row.junkshopName}<small>{row.accreditationNumber}</small></td>
-              <td>{row.materialName}<small>{row.category.replaceAll('_', ' ')}</small></td>
-              <td>{Number(row.quantity).toLocaleString()} {(row.unit === 'OTHER' ? row.otherUnit || 'other' : row.unit).toLowerCase()}</td>
-              <td>{kg(row.weightKg)}</td>
-              <td>{Number(row.volumeM3).toLocaleString(undefined, { maximumFractionDigits: 3 })} m³</td>
-            </tr>
-          ))}
-          {!rows.length && <tr><td colSpan="5">No junkshop recyclable records match these filters.</td></tr>}
-        </tbody>
-      </table></div>
+      <AdminDataTable columns={columns} data={rows.map((row) => ({ ...row, tableRowKey: `${row.accreditationNumber}-${row.category}-${row.materialName}-${row.unit}` }))} keyField="tableRowKey" emptyTitle="No recyclable records found" emptyDetail="Records matching your filters will appear here." />
     </section>
   )
 }
@@ -1303,6 +1378,7 @@ const EMPTY_MATERIAL_ENTRY = {
 
 function JunkshopReporting() {
   const [month, setMonth] = useState(currentMonth)
+  const [junkshopDialogOpen, setJunkshopDialogOpen] = useState(false)
   const [junkshops, setJunkshops] = useState([])
   const [trucks, setTrucks] = useState([])
   const [reports, setReports] = useState([])
@@ -1353,6 +1429,7 @@ function JunkshopReporting() {
       const response = await authenticatedRequest('/junkshops', { method: 'POST', body })
       setJunkshopId(response.data.id)
       setNotice('Accredited junkshop saved.')
+      setJunkshopDialogOpen(false)
       formElement.reset()
       await refresh()
     } catch (requestError) {
@@ -1438,17 +1515,26 @@ function JunkshopReporting() {
     <div className="admin-stack">
       {error && <p className="admin-message admin-message--error" role="alert">{error}</p>}
       {notice && <p className="admin-message" role="status">{notice}</p>}
-      <form className="admin-form admin-form--wide" onSubmit={createJunkshop}>
-        <h3>Accredited junkshop details</h3>
-        <div className="admin-junkshop-grid">
-          <label>Junkshop name<input name="name" required maxLength="160" /></label>
-          <label>Accreditation number<input name="accreditationNumber" required maxLength="80" /></label>
-          <label>Business address<input name="address" required maxLength="300" /></label>
-          <label>Contact person<input name="contactPerson" maxLength="120" /></label>
-          <label>Contact number<input name="contactNumber" type="tel" maxLength="24" /></label>
-        </div>
-        <button className="admin-button">Save junkshop details</button>
-      </form>
+      <div className="admin-announcements-heading">
+        <h3>Accredited junkshops</h3>
+        <button type="button" className="admin-button admin-create-announcement" aria-haspopup="dialog" onClick={() => { setError(''); setJunkshopDialogOpen(true) }}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          Add new junkshop
+        </button>
+      </div>
+      {junkshopDialogOpen && <ModalDialog titleId="admin-junkshop-create-title" onClose={() => setJunkshopDialogOpen(false)} className="app-modal--admin-announcement">
+        <form className="admin-form admin-form--wide" onSubmit={createJunkshop}>
+          <h1 id="admin-junkshop-create-title">Accredited junkshop details</h1>
+          <div className="admin-junkshop-grid">
+            <label>Junkshop name<input name="name" required maxLength="160" /></label>
+            <label>Accreditation number<input name="accreditationNumber" required maxLength="80" /></label>
+            <label>Business address<input name="address" required maxLength="300" /></label>
+            <label>Contact person<input name="contactPerson" maxLength="120" /></label>
+            <label>Contact number<input name="contactNumber" type="tel" maxLength="24" /></label>
+          </div>
+          <button className="admin-button">Save junkshop details</button>
+        </form>
+      </ModalDialog>}
 
       <form className="admin-form admin-form--wide" onSubmit={submitReport}>
         <h3>Junkshop monthly recyclables recording</h3>
@@ -1529,20 +1615,18 @@ function JunkshopReporting() {
 }
 
 function VolumeTable({ title, rows, labelKey, kg }) {
+  const columns = [
+    { id: 'subject', name: labelKey === 'address' ? 'Household address' : 'Truck', grow: 1.4, sortable: true, selector: (row) => row[labelKey], cell: (row) => <>{row[labelKey]}{row.plateNumber && <small>{row.plateNumber}</small>}</> },
+    { id: 'total', name: 'Total kg', sortable: true, selector: (row) => Number(row.totalWasteKg), cell: (row) => kg(row.totalWasteKg) },
+    { id: 'recyclables', name: 'Recyclables kg', sortable: true, selector: (row) => Number(row.recyclablesKg), cell: (row) => kg(row.recyclablesKg) },
+    { id: 'compost', name: 'Compost kg', sortable: true, selector: (row) => Number(row.compostingKg), cell: (row) => kg(row.compostingKg) },
+    { id: 'landfill', name: 'Landfill kg', sortable: true, selector: (row) => Number(row.landfillKg), cell: (row) => kg(row.landfillKg) },
+    { id: 'overage', name: 'Reconciliation overage', sortable: true, selector: (row) => Number(row.reconciliationExcessKg || 0), cell: (row) => row.reconciliationExcessKg ? kg(row.reconciliationExcessKg) : '—' },
+  ]
   return (
     <section>
       <h3>{title}</h3>
-      <div className="admin-table-wrap"><table className="admin-table">
-        <thead><tr><th>{labelKey === 'address' ? 'Household address' : 'Truck'}</th><th>Total kg</th><th>Recyclables kg</th><th>Compost kg</th><th>Landfill kg</th><th>Reconciliation overage</th></tr></thead>
-        <tbody>
-          {rows.map((row) => <tr key={row.id || row.address || row.truckId}>
-            <td>{row[labelKey]}{row.plateNumber && <small>{row.plateNumber}</small>}</td>
-            <td>{kg(row.totalWasteKg)}</td><td>{kg(row.recyclablesKg)}</td><td>{kg(row.compostingKg)}</td><td>{kg(row.landfillKg)}</td>
-            <td>{row.reconciliationExcessKg ? kg(row.reconciliationExcessKg) : '—'}</td>
-          </tr>)}
-          {!rows.length && <tr><td colSpan="6">No measured records match these filters.</td></tr>}
-        </tbody>
-      </table></div>
+      <AdminDataTable columns={columns} data={rows} emptyTitle="No measured records found" emptyDetail="Records matching your filters will appear here." />
     </section>
   )
 }
@@ -1554,7 +1638,8 @@ function localDateTimeValue(value) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 }
 
-function Announcements({ announcements, onCreate, onUpdate, onDelete, onLoadAttendees }) {
+function Announcements({ announcements, serverPagination, onCreate, onUpdate, onDelete, onLoadAttendees }) {
+  const [creatingItem, setCreatingItem] = useState(false)
   const [editingItem, setEditingItem] = useState(null)
   const [selectedEvent, setSelectedEvent] = useState(null)
   const [attendees, setAttendees] = useState([])
@@ -1564,6 +1649,29 @@ function Announcements({ announcements, onCreate, onUpdate, onDelete, onLoadAtte
   const [attendeeError, setAttendeeError] = useState('')
   const [savingEdit, setSavingEdit] = useState(false)
   const [editError, setEditError] = useState('')
+  const columns = [
+    {
+      id: 'title', name: 'Announcement', grow: 1.1, minWidth: '180px', sortable: true,
+      selector: (item) => item.title,
+      cell: (item) => <div className="admin-announcement-table-title"><strong>{item.title}</strong><small>{item.category?.replaceAll('_', ' ')}</small></div>,
+    },
+    {
+      id: 'details', name: 'Details', grow: 2, minWidth: '220px', sortable: true,
+      selector: (item) => item.body,
+      cell: (item) => <div className="admin-announcement-table-details"><span>{item.body}</span>{item.image && <img className="admin-announcement-table-image" src={publicAssetUrl(`/attachments/${item.image.id}`)} alt="" loading="lazy" />}{item.location && <small>{item.location}</small>}{item.startsAt && <small>{new Date(item.startsAt).toLocaleString()}</small>}</div>,
+    },
+    { id: 'status', name: 'Status', width: '120px', sortable: true, selector: (item) => item.publishedAt ? 'Published' : 'Draft', cell: (item) => <span className={`admin-announcement-status${item.publishedAt ? ' is-published' : ''}`}>{item.publishedAt ? 'Published' : 'Draft'}</span> },
+    { id: 'updated', name: 'Updated', width: '155px', sortable: true, selector: (item) => new Date(item.updatedAt || item.publishedAt || item.createdAt || 0).getTime(), cell: (item) => item.publishedAt ? new Date(item.publishedAt).toLocaleDateString() : '—' },
+    {
+      id: 'actions', name: 'Actions', minWidth: '245px',
+      cell: (item) => <div className="admin-actions admin-announcement-actions">
+        {['COMMUNITY_EVENT', 'ACTIVITY_SCHEDULE'].includes(item.category) && <button type="button" className="admin-button admin-button--small admin-button--quiet-dark" onClick={() => showAttendees(item)}>Attendees ({item._count?.rsvps || 0})</button>}
+        <button type="button" className="admin-button admin-button--small" onClick={() => { setEditError(''); setEditingItem(item) }}>Edit</button>
+        <button type="button" className="admin-button admin-button--small admin-button--quiet-dark" onClick={() => onUpdate(item.id, { publishedAt: item.publishedAt ? null : new Date().toISOString() })}>{item.publishedAt ? 'Unpublish' : 'Publish'}</button>
+        <button type="button" className="admin-button admin-button--small admin-button--danger" onClick={() => onDelete(item.id)}>Delete</button>
+      </div>,
+    },
+  ]
 
   async function submit(event) {
     event.preventDefault()
@@ -1577,7 +1685,10 @@ function Announcements({ announcements, onCreate, onUpdate, onDelete, onLoadAtte
     const image = form.get('image')
     if (image instanceof File && image.size) body.append('image', image)
     const saved = await onCreate(body)
-    if (saved) formElement.reset()
+    if (saved) {
+      formElement.reset()
+      setCreatingItem(false)
+    }
   }
 
   async function submitEdit(event) {
@@ -1620,50 +1731,41 @@ function Announcements({ announcements, onCreate, onUpdate, onDelete, onLoadAtte
 
   return (
     <div className="admin-stack">
-      <form className="admin-form admin-form--wide admin-announcement-form" onSubmit={submit}>
-        <label>Title<input name="title" required maxLength="160" /></label>
-        <label>Content type
-          <select name="category" defaultValue="ANNOUNCEMENT">
-            <option value="COMMUNITY_EVENT">Community event</option>
-            <option value="ACTIVITY_SCHEDULE">Activity schedule</option>
-            <option value="GREETING">Greeting</option>
-            <option value="ANNOUNCEMENT">Announcement</option>
-            <option value="MEMO">Memo</option>
-            <option value="CITY_ORDINANCE">City ordinance</option>
-            <option value="BARANGAY_ORDINANCE">Barangay ordinance</option>
-            <option value="RA_9003">RA 9003</option>
-          </select>
-        </label>
-        <label>Content<textarea name="body" required maxLength="4000" rows="4" /></label>
-        <label>Activity date and time<input name="startsAt" type="datetime-local" /></label>
-        <label>Location<input name="location" maxLength="300" /></label>
-        <label>Event image<input name="image" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" /></label>
-        <label className="admin-checkbox"><input type="checkbox" name="publish" /> Publish immediately</label>
-        <button className="admin-button">Create announcement</button>
-      </form>
-      <div className="admin-record-list">
-        {announcements.map((item) => (
-          <article key={item.id}>
-            <div>
-              <h3>{item.title}</h3><p>{item.category?.replaceAll('_', ' ')}</p><p>{item.body}</p>
-              {item.image && item.publishedAt && <img className="admin-announcement-image" src={publicAssetUrl(`/attachments/${item.image.id}`)} alt="" loading="lazy" />}
-              {item.image && !item.publishedAt && <small>Image will appear in the Community feed when published.</small>}
-              <small>{item.publishedAt ? `Published ${new Date(item.publishedAt).toLocaleString()}` : 'Draft'}{item.startsAt ? ` · ${new Date(item.startsAt).toLocaleString()}` : ''}{item.location ? ` · ${item.location}` : ''}</small>
-              {['COMMUNITY_EVENT', 'ACTIVITY_SCHEDULE'].includes(item.category) && (
-                <button type="button" className="admin-link-button" onClick={() => showAttendees(item)}>
-                  View attendees ({item._count?.rsvps || 0})
-                </button>
-              )}
-            </div>
-            <div className="admin-actions">
-              <button type="button" className="admin-button admin-button--small" onClick={() => { setEditError(''); setEditingItem(item) }}>Edit</button>
-              <button type="button" className="admin-button admin-button--small" onClick={() => onUpdate(item.id, { publishedAt: item.publishedAt ? null : new Date().toISOString() })}>{item.publishedAt ? 'Unpublish' : 'Publish'}</button>
-              <button type="button" className="admin-button admin-button--small admin-button--danger" onClick={() => onDelete(item.id)}>Delete</button>
-            </div>
-          </article>
-        ))}
-        {!announcements.length && <p>No announcements yet.</p>}
+      <div className="admin-announcements-heading">
+        <h3>Previous announcements</h3>
+        <button type="button" className="admin-button admin-create-announcement" aria-haspopup="dialog" onClick={() => setCreatingItem(true)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+          Create announcement
+        </button>
       </div>
+      <AdminDataTable columns={columns} data={announcements} emptyTitle="No announcements yet" emptyDetail="New and previous announcements will appear here." defaultSortFieldId="updated" defaultSortAsc={false} serverPagination={serverPagination} />
+      {creatingItem && <ModalDialog titleId="admin-announcement-create-title" onClose={() => setCreatingItem(false)} className="app-modal--admin-announcement">
+        <div className="admin-announcement-dialog">
+          <p className="admin-request-dialog__overline">Community content</p>
+          <h2 id="admin-announcement-create-title">Create announcement</h2>
+          <form className="admin-form admin-form--wide admin-announcement-form" onSubmit={submit}>
+            <label>Title<input name="title" required maxLength="160" /></label>
+            <label>Content type
+              <select name="category" defaultValue="ANNOUNCEMENT">
+                <option value="COMMUNITY_EVENT">Community event</option>
+                <option value="ACTIVITY_SCHEDULE">Activity schedule</option>
+                <option value="GREETING">Greeting</option>
+                <option value="ANNOUNCEMENT">Announcement</option>
+                <option value="MEMO">Memo</option>
+                <option value="CITY_ORDINANCE">City ordinance</option>
+                <option value="BARANGAY_ORDINANCE">Barangay ordinance</option>
+                <option value="RA_9003">RA 9003</option>
+              </select>
+            </label>
+            <label>Content<textarea name="body" required maxLength="4000" rows="4" /></label>
+            <label>Activity date and time<input name="startsAt" type="datetime-local" /></label>
+            <label>Location<input name="location" maxLength="300" /></label>
+            <label>Event image<input name="image" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" /></label>
+            <label className="admin-checkbox"><input type="checkbox" name="publish" /> Publish immediately</label>
+            <button className="admin-button">Create announcement</button>
+          </form>
+        </div>
+      </ModalDialog>}
       {editingItem && (
         <ModalDialog titleId="admin-announcement-edit-title" onClose={() => setEditingItem(null)} className="app-modal--admin-announcement">
           <div className="admin-announcement-dialog">
@@ -1737,7 +1839,7 @@ function Announcements({ announcements, onCreate, onUpdate, onDelete, onLoadAtte
   )
 }
 
-function PersonnelManagement({ personnel, onCreate, onUpdate }) {
+function PersonnelManagement({ onCreate }) {
   async function create(event) {
     event.preventDefault()
     const formElement = event.currentTarget
@@ -1750,20 +1852,18 @@ function PersonnelManagement({ personnel, onCreate, onUpdate }) {
   }
 
   return (
-    <div className="admin-stack">
-      <form className="admin-form admin-form--wide" onSubmit={create}>
-        <h3>Add employee/personnel</h3>
-        <label>Full name<input name="fullName" required minLength="2" maxLength="120" /></label>
-        <label>Position or team<input name="position" maxLength="120" /></label>
-        <button className="admin-button">Add personnel</button>
-      </form>
-      <div className="admin-record-list">
-        {personnel.map((person) => (
-          <PersonnelEditor key={person.id} person={person} onUpdate={onUpdate} />
-        ))}
-        {!personnel.length && <p>No personnel records yet.</p>}
+    <section className="auth-card password-change-card admin-personnel-card">
+      <div className="auth-main">
+        <p className="auth-eyebrow">TEAM MANAGEMENT</p>
+        <h1 id="admin-personnel-title">Add personnel</h1>
+        <p className="auth-description">Create a personnel record and manage the people available for service assignments.</p>
+        <form className="auth-form" onSubmit={create}>
+          <label className="auth-field"><span>Full name</span><input name="fullName" required minLength="2" maxLength="120" /></label>
+          <label className="auth-field"><span>Position or team</span><input name="position" maxLength="120" /></label>
+          <button className="auth-submit">Add personnel</button>
+        </form>
       </div>
-    </div>
+    </section>
   )
 }
 
@@ -1791,6 +1891,9 @@ function PersonnelEditor({ person, onUpdate }) {
 
 function UserRoleManagement({
   users,
+  personnel,
+  onUpdatePersonnel,
+  serverPagination,
   currentUserId,
   canManageRoles,
   canSetPasswords,
@@ -1799,6 +1902,35 @@ function UserRoleManagement({
   onSetPassword,
   onDelete,
 }) {
+  const personnelByCreator = new Map()
+  personnel.forEach((person) => {
+    if (!person.createdById) return
+    const createdBy = personnelByCreator.get(person.createdById) || []
+    createdBy.push(person)
+    personnelByCreator.set(person.createdById, createdBy)
+  })
+  const usersWithPersonnel = users.map((account) => ({
+    ...account,
+    personnelRecords: personnelByCreator.get(account.id) || [],
+  }))
+  const unassignedPersonnel = personnel.filter((person) => !person.createdById)
+  const UnassignedPersonnelFooter = () => unassignedPersonnel.length ? (
+    <section className="admin-user-personnel-unassigned" aria-label="Unassigned personnel">
+      <div className="admin-user-personnel-group__heading"><strong>Personnel without an associated user</strong><span>{unassignedPersonnel.length} records</span></div>
+      <div className="admin-user-personnel-group__list">
+        {unassignedPersonnel.map((person) => <PersonnelEditor key={person.id} person={person} onUpdate={onUpdatePersonnel} />)}
+      </div>
+    </section>
+  ) : null
+  const columns = [
+    { id: 'user', name: 'User account', grow: 1.4, sortable: true, selector: (account) => account.fullName, cell: (account) => <>{account.fullName}<small>{account.email}</small></> },
+    { id: 'personnel', name: 'Personnel', sortable: true, selector: (account) => account.personnelRecords.length, cell: (account) => account.personnelRecords.length ? `${account.personnelRecords.length} ${account.personnelRecords.length === 1 ? 'person' : 'people'}` : '—' },
+    { id: 'status', name: 'Status', sortable: true, selector: (account) => account.status },
+    { id: 'role', name: 'Assigned role', sortable: true, selector: (account) => account.role, cell: (account) => !canManageRoles || account.role === 'SUPER_ADMIN' || account.id === currentUserId ? account.role.replaceAll('_', ' ') : <RoleEditor user={account} onSave={onSave} /> },
+    ...(canSetPasswords ? [{ id: 'password', name: 'Password', minWidth: '200px', cell: (account) => account.role === 'SUPER_ADMIN' || account.id === currentUserId ? 'Protected' : <PasswordResetEditor user={account} onSave={onSetPassword} /> }] : []),
+    ...(canDeleteAccounts ? [{ id: 'account', name: 'Account', width: '150px', cell: (account) => account.role === 'SUPER_ADMIN' || account.id === currentUserId ? 'Protected' : <button type="button" className="admin-button admin-button--small admin-button--danger" onClick={() => { if (window.confirm(`Permanently delete the account for ${account.fullName}? This cannot be undone.`)) onDelete(account.id) }}>Delete account</button> }] : []),
+    { id: 'created', name: 'Created', sortable: true, selector: (account) => account.createdAt ? new Date(account.createdAt).getTime() : 0, cell: (account) => account.createdAt ? new Date(account.createdAt).toLocaleDateString() : '—' },
+  ]
   return (
     <div className="admin-stack">
       <p className="admin-message">
@@ -1806,47 +1938,37 @@ function UserRoleManagement({
           ? 'Manage registered accounts. Super-admin accounts and your own account are protected; account deletion may be blocked when operational records must be retained.'
           : 'User accounts are read-only here. Only Super Admins can delete accounts, change passwords, or change user roles.'}
       </p>
-      <div className="admin-table-wrap"><table className="admin-table">
-        <thead><tr><th>User account</th><th>Status</th><th>Assigned role</th>{canSetPasswords && <th>Password</th>}{canDeleteAccounts && <th>Account</th>}<th>Created</th></tr></thead>
-        <tbody>{users.map((account) => (
-          <tr key={account.id}>
-            <td>{account.fullName}<small>{account.email}</small></td>
-            <td>{account.status}</td>
-            <td>
-              {!canManageRoles || account.role === 'SUPER_ADMIN' || account.id === currentUserId
-                ? account.role.replaceAll('_', ' ')
-                : <RoleEditor user={account} onSave={onSave} />}
-            </td>
-            {canSetPasswords && (
-              <td>
-                {account.role === 'SUPER_ADMIN' || account.id === currentUserId
-                  ? 'Protected'
-                  : <PasswordResetEditor user={account} onSave={onSetPassword} />}
-              </td>
-            )}
-            {canDeleteAccounts && (
-              <td>
-                {account.role === 'SUPER_ADMIN' || account.id === currentUserId
-                  ? 'Protected'
-                  : <button
-                      type="button"
-                      className="admin-button admin-button--small admin-button--danger"
-                      onClick={() => {
-                        if (window.confirm(`Permanently delete the account for ${account.fullName}? This cannot be undone.`)) {
-                          onDelete(account.id)
-                        }
-                      }}
-                    >
-                      Delete account
-                    </button>}
-              </td>
-            )}
-            <td>{account.createdAt ? new Date(account.createdAt).toLocaleDateString() : '—'}</td>
-          </tr>
-        ))}</tbody>
-      </table></div>
-      {!users.length && <p>No user accounts found.</p>}
+      <AdminDataTable
+        columns={columns}
+        data={usersWithPersonnel}
+        emptyTitle="No user accounts found"
+        emptyDetail="Registered accounts will appear here."
+        defaultSortFieldId="created"
+        defaultSortAsc={false}
+        serverPagination={serverPagination}
+        expandableRows
+        expandableRowsComponent={UserPersonnelGroup}
+        expandableRowsComponentProps={{ onUpdate: onUpdatePersonnel }}
+        expandableRowDisabled={(account) => !account.personnelRecords.length}
+        footerComponent={unassignedPersonnel.length ? UnassignedPersonnelFooter : undefined}
+      />
     </div>
+  )
+}
+
+function UserPersonnelGroup({ data, onUpdate }) {
+  return (
+    <section className="admin-user-personnel-group" aria-label={`Personnel created by ${data.fullName}`}>
+      <div className="admin-user-personnel-group__heading">
+        <strong>Personnel created by {data.fullName}</strong>
+        <span>{data.personnelRecords.length} records</span>
+      </div>
+      <div className="admin-user-personnel-group__list">
+        {data.personnelRecords.map((person) => (
+          <PersonnelEditor key={person.id} person={person} onUpdate={onUpdate} />
+        ))}
+      </div>
+    </section>
   )
 }
 

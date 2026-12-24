@@ -34,10 +34,11 @@ export default function ProfilePage({ modal = false }) {
   function handleSettingsTabKeyDown(event) {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return
     event.preventDefault()
+    const accountTabAvailable = user.role === 'RESIDENT'
     let nextTab
     if (event.key === 'Home') nextTab = 'profile'
-    else if (event.key === 'End') nextTab = 'account'
-    else if (event.key === 'ArrowRight') nextTab = activeTab === 'profile' ? 'account' : 'profile'
+    else if (event.key === 'End') nextTab = accountTabAvailable ? 'account' : 'profile'
+    else if (event.key === 'ArrowRight') nextTab = accountTabAvailable && activeTab === 'profile' ? 'account' : 'profile'
     else nextTab = activeTab === 'account' ? 'profile' : 'account'
     setActiveTab(nextTab)
     document.getElementById(`${nextTab}-tab`)?.focus()
@@ -172,7 +173,7 @@ export default function ProfilePage({ modal = false }) {
       </header>
       {error && <p className="profile-message profile-message--error" role="alert">{error}</p>}
       {notice && <p className="profile-message" role="status">{notice}</p>}
-      <div className="profile-tabs" role="tablist" aria-label="Account settings">
+      {user.role === 'RESIDENT' && <div className="profile-tabs" role="tablist" aria-label="Account settings">
         <button
           id="profile-tab"
           className="profile-tab"
@@ -199,8 +200,8 @@ export default function ProfilePage({ modal = false }) {
         >
           Account
         </button>
-      </div>
-      {activeTab === 'profile' ? (
+      </div>}
+      {activeTab === 'profile' || user.role !== 'RESIDENT' ? (
         <section id="profile-panel" className="profile-tab-panel" role="tabpanel" aria-labelledby="profile-tab">
           {loading ? <p role="status">Loading your profile…</p> : (
             <div className="profile-grid">

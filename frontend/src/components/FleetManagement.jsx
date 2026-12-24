@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { authenticatedRequest } from '../services/authApi.js'
+import AdminDataTable from './AdminDataTable.jsx'
 import ModalDialog from './ModalDialog.jsx'
 import { listData } from '../utils/apiResponse.js'
 
@@ -76,10 +77,6 @@ function FleetManagement() {
   const [routeHistory, setRouteHistory] = useState([])
   const [routeHistoryLoading, setRouteHistoryLoading] = useState(false)
   const [routeHistoryError, setRouteHistoryError] = useState('')
-  const [sortField, setSortField] = useState('truckId')
-  const [sortDirection, setSortDirection] = useState('asc')
-  const [truckPage, setTruckPage] = useState(1)
-  const [trucksPerPage, setTrucksPerPage] = useState(10)
   const [selectedTruckId, setSelectedTruckId] = useState('')
   const [selectedRouteId, setSelectedRouteId] = useState('')
   const [truckForm, setTruckForm] = useState(EMPTY_TRUCK)
@@ -338,20 +335,6 @@ function FleetManagement() {
     ['IDLE', 'ROUTE_COMPLETED'].includes(truck.status) &&
     !activeTickets.some((ticket) => ticket.truckId === truck.id),
   )
-  const sortedTrucks = [...visibleTrucks].sort((left, right) => {
-    const ticketFor = (truck) => visibleTickets.find((ticket) => ticket.truckId === truck.id)
-    const valueFor = (truck) => {
-      if (sortField === 'status') return truck.status
-      if (sortField === 'route') return ticketFor(truck)?.route?.name || ''
-      if (sortField === 'position') return truck.currentStreet || ''
-      return truck.truckId
-    }
-    return String(valueFor(left)).localeCompare(String(valueFor(right)), undefined, { numeric: true, sensitivity: 'base' }) *
-      (sortDirection === 'asc' ? 1 : -1)
-  })
-  const pageCount = Math.max(1, Math.ceil(sortedTrucks.length / trucksPerPage))
-  const currentPage = Math.min(truckPage, pageCount)
-  const pageTrucks = sortedTrucks.slice((currentPage - 1) * trucksPerPage, currentPage * trucksPerPage)
   const managedTruck = visibleTrucks.find((truck) => truck.id === managedTruckId)
   const managedTicket = managedTruck && activeTickets.find((ticket) => ticket.truckId === managedTruck.id)
   const managedStops = managedTicket?.route?.checkpoints || []
@@ -362,11 +345,25 @@ function FleetManagement() {
     ? positionSelection[managedTicket.id] || managedLastCheckpoint?.routeCheckpointId || managedStops[0]?.id || ''
     : ''
 
-  function sortTrucksBy(field) {
-    setSortDirection((current) => sortField === field && current === 'asc' ? 'desc' : 'asc')
-    setSortField(field)
-    setTruckPage(1)
-  }
+  const fleetColumns = [
+    { id: 'truckId', name: 'Truck', sortable: true, selector: (truck) => truck.truckId, cell: (truck) => <>{truck.truckId}<small>{truck.plateNumber}</small></> },
+    { id: 'status', name: 'Status', sortable: true, selector: (truck) => truck.status, cell: (truck) => truck.status.replaceAll('_', ' ') },
+    { id: 'route', name: 'Assigned route', sortable: true, selector: (truck) => visibleTickets.find((ticket) => ticket.truckId === truck.id)?.route?.name || '', cell: (truck) => {
+      const activeTicket = activeTickets.find((ticket) => ticket.truckId === truck.id)
+      const latestTicket = visibleTickets.find((ticket) => ticket.truckId === truck.id)
+      const route = activeTicket?.route || (latestTicket?.status === 'CANCELLED' ? null : latestTicket?.route)
+      return <>{route?.name || '—'}{activeTicket && <small>{activeTicket.tripNo}</small>}</>
+    } },
+    { id: 'position', name: 'Current stop', sortable: true, selector: (truck) => truck.currentStreet || '', cell: (truck) => truck.currentStreet || '—' },
+    { id: 'actions', name: 'Action', width: '220px', cell: (truck) => {
+      const activeTicket = activeTickets.find((ticket) => ticket.truckId === truck.id)
+      return <div className="admin-actions admin-fleet-row-actions">
+        <button type="button" className="admin-button admin-button--small" onClick={() => { setManagedTruckId(truck.id); setStatusSelection((current) => ({ ...current, [truck.id]: truck.status })) }}>Manage</button>
+        <button type="button" className="admin-button admin-button--small" onClick={() => openRouteHistory(truck)}>Route history</button>
+        {activeTicket && <button type="button" className="admin-button admin-button--small admin-button--danger" disabled={saving} onClick={() => removeTripRoute(activeTicket)}>Remove from route</button>}
+      </div>
+    }, ignoreRowClick: true },
+  ]
 
   return (
     <section className="admin-stack admin-fleet-management" aria-labelledby="fleet-management-title">
@@ -412,88 +409,9 @@ function FleetManagement() {
             <section className="admin-form admin-form--wide" aria-labelledby="active-routes-title">
               <div className="admin-panel-heading admin-fleet-table-heading">
                 <div><h4 id="active-routes-title">Active routes and manual stop updates</h4><small>All trucks are listed; sort by column or open Manage to update status or position.</small></div>
-                <label>Rows per page
-                  <select value={trucksPerPage} onChange={(event) => {
-                    setTrucksPerPage(Number(event.target.value))
-                    setTruckPage(1)
-                  }}>
-                    {[5, 10, 20].map((size) => <option key={size} value={size}>{size}</option>)}
-                  </select>
-                </label>
+
               </div>
-              <div className="admin-table-wrap">
-                <table className="admin-table admin-fleet-table">
-                  <thead>
-                    <tr>
-                      {[
-                        ['truckId', 'Truck'],
-                        ['status', 'Status'],
-                        ['route', 'Assigned route'],
-                        ['position', 'Current stop'],
-                      ].map(([field, label]) => (
-                        <th key={field} aria-sort={sortField === field ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                          <button type="button" onClick={() => sortTrucksBy(field)}>
-                            {label}{sortField === field ? (sortDirection === 'asc' ? ' ↑' : ' ↓') : ''}
-                          </button>
-                        </th>
-                      ))}
-                      <th>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pageTrucks.map((truck) => {
-                      const activeTicket = activeTickets.find((ticket) => ticket.truckId === truck.id)
-                      const latestTicket = visibleTickets.find((ticket) => ticket.truckId === truck.id)
-                      const route = activeTicket?.route || (latestTicket?.status === 'CANCELLED' ? null : latestTicket?.route)
-                      return (
-                        <tr key={truck.id}>
-                          <td>{truck.truckId}<small>{truck.plateNumber}</small></td>
-                          <td>{truck.status.replaceAll('_', ' ')}</td>
-                          <td>{route?.name || '—'}{activeTicket && <small>{activeTicket.tripNo}</small>}</td>
-                          <td>{truck.currentStreet || '—'}</td>
-                          <td>
-                            <div className="admin-actions admin-fleet-row-actions">
-                              <button
-                                type="button"
-                                className="admin-button admin-button--small"
-                                onClick={() => {
-                                  setManagedTruckId(truck.id)
-                                  setStatusSelection((current) => ({ ...current, [truck.id]: truck.status }))
-                                }}
-                              >
-                                Manage
-                              </button>
-                              <button
-                                type="button"
-                                className="admin-button admin-button--small"
-                                onClick={() => openRouteHistory(truck)}
-                              >
-                                Route history
-                              </button>
-                              {activeTicket && (
-                                <button
-                                  type="button"
-                                  className="admin-button admin-button--small admin-button--danger"
-                                  disabled={saving}
-                                  onClick={() => removeTripRoute(activeTicket)}
-                                >
-                                  Remove from route
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      )
-                    })}
-                    {!pageTrucks.length && <tr><td colSpan={5}>No trucks have been registered.</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-              <div className="admin-pagination" aria-label="Fleet pages">
-                <button type="button" className="admin-button admin-button--small" disabled={currentPage <= 1} onClick={() => setTruckPage(currentPage - 1)}>Previous</button>
-                <span>Page {currentPage} of {pageCount} · {sortedTrucks.length} trucks</span>
-                <button type="button" className="admin-button admin-button--small" disabled={currentPage >= pageCount} onClick={() => setTruckPage(currentPage + 1)}>Next</button>
-              </div>
+              <AdminDataTable columns={fleetColumns} data={visibleTrucks} emptyTitle="No trucks registered" emptyDetail="Registered trucks will appear here." defaultSortFieldId="truckId" />
             </section>
 
             <section className="admin-form admin-form--wide" aria-labelledby="completed-routes-title">

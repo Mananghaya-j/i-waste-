@@ -288,14 +288,14 @@
   .admin-dashboard-grid,
   .admin-dashboard-panel,
   .admin-form,
-  .admin-table-wrap,
+  .admin-data-table,
   .service-main,
   .service-form-card,
   .community-layout {
     min-width: 0;
   }
 
-  .admin-table-wrap {
+  .admin-data-table {
     max-width: 100%;
     overscroll-behavior-x: contain;
     -webkit-overflow-scrolling: touch;
