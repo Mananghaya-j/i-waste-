@@ -16,6 +16,66 @@ function validPosition(position) {
     Math.abs(position[1]) <= 180
 }
 
+export const ROUTE_STREET_MATCH_RADIUS_METERS = 50
+
+export function normalizeStreetName(name) {
+  return String(name || '')
+    .normalize('NFKC')
+    .toLocaleLowerCase()
+    .replace(/\b(street|avenue|road|boulevard|highway)\b/g, (_, suffix) => ({
+      street: 'st',
+      avenue: 'ave',
+      road: 'rd',
+      boulevard: 'blvd',
+      highway: 'hwy',
+    })[suffix])
+    .replace(/[.,]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+export function mergeRouteStreets(streets = []) {
+  const groups = new Map()
+  streets.forEach((street, checkpointIndex) => {
+    const key = normalizeStreetName(street.name)
+    if (!key) return
+    const existing = groups.get(key)
+    if (existing) existing.checkpointIndexes.push(checkpointIndex)
+    else groups.set(key, { ...street, checkpointIndexes: [checkpointIndex] })
+  })
+  return [...groups.values()]
+}
+
+export function uniqueRouteStreets(streets = []) {
+  return mergeRouteStreets(streets).map((street) => Object.fromEntries(
+    Object.entries(street).filter(([key]) => key !== 'checkpointIndexes'),
+  ))
+}
+
+export function nearestRouteCheckpointIndex(streets = [], position, maxDistance = ROUTE_STREET_MATCH_RADIUS_METERS) {
+  if (!validPosition(position)) return -1
+  const radians = (degrees) => degrees * Math.PI / 180
+  let nearestIndex = -1
+  let nearestDistance = maxDistance
+
+  streets.forEach((street, index) => {
+    if (!validPosition(street.position)) return
+    const [latitude, longitude] = street.position
+    const latitudeDelta = radians(latitude - position[0])
+    const longitudeDelta = radians(longitude - position[1])
+    const haversine = Math.min(1, Math.sin(latitudeDelta / 2) ** 2 +
+      Math.cos(radians(position[0])) * Math.cos(radians(latitude)) *
+      Math.sin(longitudeDelta / 2) ** 2)
+    const distance = 6371000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine))
+    if (distance <= nearestDistance) {
+      nearestDistance = distance
+      nearestIndex = index
+    }
+  })
+
+  return nearestIndex
+}
+
 export function nearestRouteId(routes, location) {
   if (!validPosition(location)) return null
 
@@ -72,6 +132,11 @@ export function liveTrackingSnapshot(trips, updatedAt = new Date().toISOString()
   })
   const streetsCompleted = checkpoints.filter((stop) => stop.state === 'done').length
   const streetsTotal = checkpoints.length || recordedStops.length
+  const latitude = trip.latitude === null ? null : Number(trip.latitude)
+  const longitude = trip.longitude === null ? null : Number(trip.longitude)
+  const truckPosition = validPosition([latitude, longitude])
+    ? [latitude, longitude]
+    : null
 
   return {
     activeTrucks: activeTrips.length,
@@ -80,6 +145,7 @@ export function liveTrackingSnapshot(trips, updatedAt = new Date().toISOString()
     streetsTotal,
     lastUpdated: updatedAt,
     activeRoute: {
+      routeId: trip.routeId,
       tripNo: trip.tripNo,
       truckId: trip.truck.truckId,
       plateNumber: trip.truck.plateNumber,
@@ -87,6 +153,7 @@ export function liveTrackingSnapshot(trips, updatedAt = new Date().toISOString()
       lastCheckpointAt: recordedStops.at(-1)?.arrivedAt || null,
       nextStreet: checkpoints.find((stop) => stop.state === 'pending')?.name || null,
       finalStop: routeStops.at(-1)?.streetName || null,
+      truckPosition,
       checkpoints: checkpoints.filter((stop) => stop.position),
     },
   }

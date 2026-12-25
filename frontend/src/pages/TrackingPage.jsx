@@ -5,7 +5,15 @@ import RouteMap from '../components/RouteMap.jsx'
 import SiteNavbar from '../components/SiteNavbar.jsx'
 import { authenticatedRequest, publicRequest, watchTrackingUpdates } from '../services/authApi.js'
 import { useAuth } from '../hooks/useAuth.js'
-import { estimateArrivals, nearestRouteId } from '../utils/tracking.js'
+import { useGuideLiveLocations } from '../hooks/useGuideLiveLocations.js'
+import {
+  estimateArrivals,
+  mergeRouteStreets,
+  nearestRouteCheckpointIndex,
+  nearestRouteId,
+  normalizeStreetName,
+  ROUTE_STREET_MATCH_RADIUS_METERS,
+} from '../utils/tracking.js'
 import ModalDialog from '../components/ModalDialog.jsx'
 import AppStartupLoader from '../components/AppStartupLoader.jsx'
 
@@ -57,6 +65,12 @@ function normalizeTicket(ticket) {
     .map((checkpoint) => route?.streets.findIndex((street) => street.id === checkpoint.routeCheckpointId) ?? -1)
     .filter((index) => index >= 0)
   const current = routeCheckpointIndexes.length ? Math.max(...routeCheckpointIndexes) : orderedCheckpoints.length - 1
+  const gpsCurrentIndex = ticket.status === 'ACTIVE'
+    ? nearestRouteCheckpointIndex(route?.streets, [
+      ticket.latitude === null ? null : Number(ticket.latitude),
+      ticket.longitude === null ? null : Number(ticket.longitude),
+    ])
+    : -1
   const arrivals = route?.streets.map((street) =>
     orderedCheckpoints.find((checkpoint) => checkpoint.routeCheckpointId === street.id)?.arrivedAt || null,
   ) || []
@@ -88,6 +102,7 @@ function normalizeTicket(ticket) {
       completedAt: checkpoint.completedAt,
     })),
     current,
+    gpsCurrentIndex,
     routeEnd: ticket.status === 'COMPLETED' ? ticket.completedAt : null,
     cancelledAt: ticket.status === 'CANCELLED' ? ticket.completedAt : null,
     latitude: ticket.latitude === null ? null : Number(ticket.latitude),
@@ -111,7 +126,8 @@ function tripState(ticket) {
   if (!ticket) return { arrival: 'Not dispatched', done: 0, current: -1 }
   if (ticket.status === 'CANCELLED') return { arrival: 'Cancelled', done: Math.max(ticket.current, 0), current: -1 }
   if (ticket.routeEnd) return { arrival: 'Completed', done: ticket.total, current: -1 }
-  if (ticket.current >= 0) return { arrival: 'Arrived', done: ticket.current, current: ticket.current }
+  const current = ticket.gpsCurrentIndex >= 0 ? ticket.gpsCurrentIndex : ticket.current
+  if (current >= 0) return { arrival: 'Arrived', done: Math.max(ticket.current, 0), current }
   return { arrival: ticket.routeStart ? 'En Route' : 'Not dispatched', done: 0, current: -1 }
 }
 
@@ -122,24 +138,14 @@ function minutesBetween(ticket) {
   return Math.max(0, Math.round((end - new Date(ticket.routeStart)) / 60000))
 }
 
-function stopsFor(truck, ticket, route) {
+function stopsFor(truck, ticket, route, currentOverride = null) {
   const { done, current } = tripState(ticket)
+  const currentIndex = currentOverride ?? current
   return (route?.streets || []).map((street, i) => ({
     ...street,
-    state: i < done ? 'done' : i === current ? 'current' : 'pending',
+    state: i === currentIndex ? 'current' : i < done ? 'done' : 'pending',
     arrivedAt: ticket?.arrivals[i] || null,
   }))
-}
-
-function truckPosition(truck, ticket, route) {
-  if (Number.isFinite(ticket?.latitude) && Number.isFinite(ticket?.longitude)) {
-    return [ticket.latitude, ticket.longitude]
-  }
-  const streets = route?.streets || []
-  if (!streets.length) return null
-  const { arrival, current } = tripState(ticket)
-  if (arrival === 'Completed') return streets[streets.length - 1].position
-  return streets[Math.max(current, 0)].position
 }
 
 function formatDateTime(value) {
@@ -406,7 +412,13 @@ function ResidentView({
 }) {
   const routeDropdownRef = useRef(null)
   const activeTickets = tickets.filter((ticket) => ticket.status === 'ACTIVE' && ticket.route)
-  const selectedRoutes = routes.filter((route) => selectedRouteIds.includes(route.id))
+  const { locations: liveGuideLocations, error: liveGuideError } = useGuideLiveLocations(routes.length > 0)
+  const liveRouteIds = new Set(liveGuideLocations
+    .map((location) => location.route_id)
+    .filter((routeId) => typeof routeId === 'string'))
+  const selectedRoutes = selectedRouteIds.length
+    ? routes.filter((route) => selectedRouteIds.includes(route.id))
+    : routes.filter((route) => liveRouteIds.has(route.id))
   const mapRoutes = selectedRoutes.map((route) => {
     const activeTicket = activeTickets.find((ticket) => ticket.routeId === route.id)
     const stops = activeTicket
@@ -414,18 +426,33 @@ function ResidentView({
       : route.streets.map((street) => ({ ...street, state: 'pending', routeName: route.name }))
     return { id: route.id, name: route.name, stops: stops.map((stop) => ({ ...stop, routeName: route.name })) }
   })
-  const mapTrucks = selectedRoutes.flatMap((route) => activeTickets
-    .filter((ticket) => ticket.routeId === route.id)
-    .map((ticket) => {
-      const state = tripState(ticket)
-      const currentStreet = state.current >= 0 ? route.streets[state.current]?.name : null
-      const headline = currentStreet ? `At ${currentStreet}` : 'Started · awaiting first checkpoint'
-      const position = truckPosition(ticket.truckDetails, ticket, route)
-      return Array.isArray(position)
-        ? { position, title: `Truck ${ticket.truckCode}`, subtitle: `${route.name} · ${headline}` }
-        : null
-    })
-    .filter(Boolean))
+  const mapTrucks = selectedRoutes.flatMap((route) => {
+    const liveRouteLocations = liveGuideLocations
+      .filter((location) => location.route_id === route.id)
+      .map((location) => {
+        const position = [location.lat, location.lng]
+        const currentIndex = nearestRouteCheckpointIndex(route.streets, position)
+        const currentStreet = currentIndex >= 0 ? route.streets[currentIndex].name : null
+        return {
+          position,
+          title: 'Collection truck',
+          subtitle: `${route.name}${currentStreet ? ` · ${currentStreet}` : ' · Guide GPS'}`,
+        }
+      })
+    if (liveRouteLocations.length) return liveRouteLocations
+    return activeTickets
+      .filter((ticket) => ticket.routeId === route.id)
+      .filter((ticket) => Number.isFinite(ticket.latitude) && Number.isFinite(ticket.longitude))
+      .map((ticket) => {
+        const state = tripState(ticket)
+        const currentStreet = state.current >= 0 ? route.streets[state.current]?.name : null
+        return {
+          position: [ticket.latitude, ticket.longitude],
+          title: `Truck ${ticket.truckCode}`,
+          subtitle: `${route.name}${currentStreet ? ` · ${currentStreet}` : ' · Guide GPS'}`,
+        }
+      })
+  })
 
   useEffect(() => {
     const closeOnOutsideClick = (event) => {
@@ -493,13 +520,24 @@ function ResidentView({
 
       <section className="t2-card t2-live-map-card" aria-labelledby="live-map-title">
         <div className="t2-route-picker-heading">
-          <div><h2 id="live-map-title">Live collection map</h2><p className="t2-sub">When a Guide is assigned and sharing GPS, the map shows the latest phone location; otherwise it shows the latest recorded route stop.</p></div>
+          <div>
+            <h2 id="live-map-title">Live collection map</h2>
+            <p className="t2-sub">
+              {mapTrucks.length
+                ? 'Truck icons show live positions shared by assigned Guides.'
+                : selectedRoutes.length
+                  ? liveGuideError
+                    ? 'Live Guide GPS is temporarily unavailable.'
+                    : 'No live Guide GPS is available for these routes. A truck icon will appear when a Guide starts sharing.'
+                  : 'Choose routes above to show route lines and any live Guide positions.'}
+            </p>
+          </div>
           <div className="t2-actions">
             <button type="button" className="t2-btn t2-btn--solid" onClick={onShowLocation} disabled={locating}>
               {locating ? 'Locating…' : userLocation ? 'Refresh my location' : 'Show my location'}
             </button>
             {userLocation && <button type="button" className="t2-btn" onClick={onClearLocation}>Clear location</button>}
-            <span className="t2-live-indicator"><i /> Refreshes when a trip, checkpoint, or GPS position changes</span>
+            <span className="t2-live-indicator"><i /> Guide positions refresh every 5 seconds</span>
           </div>
         </div>
         <p className="t2-sub">Your device location is requested only when you tap and stays on this device for this map view.</p>
@@ -508,6 +546,7 @@ function ResidentView({
           <RouteMap
             routes={mapRoutes}
             trucks={mapTrucks}
+            showStopMarkers={false}
             userLocation={userLocation}
             onRequestUserLocation={onShowLocation}
           />
@@ -532,7 +571,13 @@ function ResidentView({
               {!routeTickets.length
                 ? <p className="t2-sub">There is no active trip for this route. Dispatch and checkpoint times will appear here when the route starts.</p>
                 : routeTickets.map((ticket) => (
-                    <ActiveTripDetails key={ticket.id} ticket={ticket} route={route} tickets={tickets} />
+                      <ActiveTripDetails
+                        key={ticket.id}
+                        ticket={ticket}
+                        route={route}
+                        tickets={tickets}
+                        liveLocation={liveGuideLocations.find((location) => location.route_id === route.id)}
+                      />
                   ))}
             </article>
           )
@@ -543,11 +588,22 @@ function ResidentView({
   )
 }
 
-function ActiveTripDetails({ ticket, route, tickets }) {
+function ActiveTripDetails({ ticket, route, tickets, liveLocation }) {
   const { actualTimes, estimates, sampleCount } = estimateArrivals(ticket, route, tickets)
   const nextEstimatedAt = [...estimates.values()][0]
   const remaining = formatRemaining(nextEstimatedAt)
-  const stops = stopsFor(ticket.truckDetails, ticket, route)
+  const livePosition = liveLocation ? [liveLocation.lat, liveLocation.lng] : null
+  const liveCurrentIndex = nearestRouteCheckpointIndex(route.streets, livePosition)
+  const currentIndex = liveLocation
+    ? liveCurrentIndex
+    : ticket.gpsCurrentIndex >= 0
+      ? ticket.gpsCurrentIndex
+      : tripState(ticket).current
+  const stops = stopsFor(ticket.truckDetails, ticket, route, currentIndex)
+  const currentStreet = currentIndex >= 0
+    ? route.streets[currentIndex]?.name
+    : liveLocation ? null : ticket.truckDetails.currentStreet || null
+  const displayStreets = mergeRouteStreets(route.streets)
 
   return (
     <section className="t2-active-trip" aria-label={`Truck ${ticket.truckCode} trip details`}>
@@ -557,7 +613,7 @@ function ActiveTripDetails({ ticket, route, tickets }) {
       </div>
       <div className="t2-eta-summary">
         <span>Route started<b>{formatDateTime(ticket.routeStart)}</b></span>
-        <span>Current street<b>{ticket.truckDetails.currentStreet || stops.find((stop) => stop.state === 'current')?.name || 'Awaiting first checkpoint'}</b></span>
+        <span>Current street<b>{currentStreet || (liveLocation ? 'Between mapped streets' : 'Waiting for GPS near a mapped street')}</b></span>
         <span>{ticket.guideAssigned ? 'Next estimated arrival' : 'Estimated route arrival'}<b>
           {nextEstimatedAt
             ? formatDateTime(nextEstimatedAt)
@@ -570,18 +626,32 @@ function ActiveTripDetails({ ticket, route, tickets }) {
         </b></span>
       </div>
       <ol className="t2-timeline">
-        {route.streets.map((street, index) => {
-          const stop = stops[index]
-          const actualAt = actualTimes.get(index)
-          const estimatedAt = estimates.get(index)
-          const arrivalText = actualAt
-            ? `${stop.state === 'done' ? 'Completed' : 'Arrived'} · ${formatDateTime(actualAt)}`
-            : estimatedAt
-              ? `Estimated arrival · ${formatDateTime(estimatedAt)}`
-              : 'Upcoming · estimate unavailable'
-          const completedAt = ticket.checkpoints.find((checkpoint) => checkpoint.streetName.toLocaleLowerCase() === street.name.toLocaleLowerCase())?.completedAt
+        {displayStreets.map((street) => {
+          const streetStops = street.checkpointIndexes.map((index) => stops[index])
+          const state = street.checkpointIndexes.includes(currentIndex)
+            ? 'current'
+            : streetStops.some((stop) => stop.state === 'done')
+              ? 'done'
+              : 'pending'
+          const actualAt = street.checkpointIndexes
+            .map((index) => actualTimes.get(index))
+            .filter(Boolean)
+            .sort((first, second) => new Date(first) - new Date(second))[0]
+          const estimatedAt = street.checkpointIndexes.map((index) => estimates.get(index)).find(Boolean)
+          const arrivalText = state === 'current' && liveLocation
+            ? `Truck nearby · Live GPS (within ${ROUTE_STREET_MATCH_RADIUS_METERS} m)`
+            : actualAt
+              ? `${state === 'done' ? 'Completed' : 'Arrived'} · ${formatDateTime(actualAt)}`
+              : estimatedAt
+                ? `Estimated arrival · ${formatDateTime(estimatedAt)}`
+                : 'Upcoming · estimate unavailable'
+          const completedAt = ticket.checkpoints
+            .filter((checkpoint) => normalizeStreetName(checkpoint.streetName) === normalizeStreetName(street.name))
+            .map((checkpoint) => checkpoint.completedAt)
+            .filter(Boolean)
+            .sort((first, second) => new Date(first) - new Date(second))[0]
           return (
-            <li key={street.id || street.name} className={`t2-timeline-stop t2-timeline-stop--${stop.state}`}>
+            <li key={normalizeStreetName(street.name)} className={`t2-timeline-stop t2-timeline-stop--${state}`}>
               <span className="t2-timeline-dot" aria-hidden="true" />
               <div><strong>{street.name}</strong><span>{arrivalText}</span>{completedAt && <small>Collection finished · {formatDateTime(completedAt)}</small>}</div>
             </li>
@@ -605,7 +675,7 @@ function isFutureEta(value) {
   return !value || new Date(value).getTime() > Date.now()
 }
 
-function AdminPanel({ trucks, tickets, routes, guides, scanLog, workingId, currentUserId, isSuperAdmin, onScan, onRegister, onStart, onArrive, onSetPosition, onSelectTruck, onComplete, onStatus }) {
+function AdminPanel({ trucks, tickets, routes, guides, scanLog, workingId, currentUserId, isSuperAdmin, onScan, onRegister, onStart, onSetPosition, onSelectTruck, onComplete, onStatus }) {
   const [code, setCode] = useState('')
   const [message, setMessage] = useState(null)
   const [verifiedScan, setVerifiedScan] = useState(null)
@@ -680,9 +750,7 @@ function AdminPanel({ trucks, tickets, routes, guides, scanLog, workingId, curre
       const result = await onScan(qrCodeValue)
       setVerifiedScan({ truckId: result.truck.id, qrCodeValue })
       setMessage({
-        text: result.nextStop
-          ? `Truck ${result.truck.displayId} verified. Scan its QR at ${result.nextStop} before recording arrival.`
-          : `Truck ${result.truck.displayId} verified. Scan this truck’s QR again at each route stop.`,
+        text: `Truck ${result.truck.displayId} verified. Scan once to dispatch; Guide GPS will update the current street automatically.`,
       })
       setCode('')
     } catch (requestError) {
@@ -731,16 +799,6 @@ function AdminPanel({ trucks, tickets, routes, guides, scanLog, workingId, curre
 
   function submitTripStart() {
     requestDispatchConfirmation(truck.id, selectedRouteId, ticketGuideId, ticketEta, 'qr')
-  }
-
-  async function submitArrival() {
-    const scan = verifiedScan?.truckId === truck?.id ? verifiedScan : null
-    if (!scan || !ticket || !nextStreet) return
-    const saved = await runAction(
-      () => onArrive(ticket.id, nextStreet.name, scan.qrCodeValue),
-      `Arrival at ${nextStreet.name} recorded.`,
-    )
-    if (saved) setVerifiedScan(null)
   }
 
   async function submitPosition() {
@@ -980,15 +1038,10 @@ function AdminPanel({ trucks, tickets, routes, guides, scanLog, workingId, curre
                   </button>
                 </div>
                 <div className="t2-actions">
-                  <button className="t2-btn t2-btn--solid" type="button" disabled={!started || !canRecordTrip || !nextStreet || working || verifiedScan?.truckId !== truck.id} onClick={submitArrival}>
-                    {nextStreet ? `Record QR check-in: ${nextStreet.name}` : 'All route streets recorded'}
-                  </button>
                   <button className="t2-btn" type="button" disabled={!started || !canRecordTrip || working} onClick={() => runAction(() => onComplete(ticket.id), 'Route completion recorded.')}>Record route completion</button>
                 </div>
-                {!canRecordTrip && <p className="t2-sub">Any admin can change this truck’s stop or status. QR check-ins and route completion are limited to its assigned administrator.</p>}
-                {nextStreet && verifiedScan?.truckId !== truck.id && (
-                  <p className="t2-callout">Scan {truck.displayId}’s unique QR code at <strong>{nextStreet.name}</strong>, then record this stop. A fresh scan is required for every stop.</p>
-                )}
+                <p className="t2-sub">Guide GPS automatically sets the current street when the truck is within 50 m of a mapped route point. QR scanning is only needed to activate the trip.</p>
+                {!canRecordTrip && <p className="t2-sub">Any admin can change this truck’s stop or status. Route completion is limited to its assigned administrator.</p>}
                 <div className="t2-meta">
                   <span>Route start<b>{fmtTime(ticket.routeStart)}</b></span>
                   <span>Route completion<b>{fmtTime(ticket.routeEnd)}</b></span>
@@ -1296,10 +1349,6 @@ export default function TrackingPage() {
     setTrucks((current) => current.map((item) => item.id === truck.id ? { ...item, qrImage: data.qrCode } : item))
     setWorkingId(truck.id)
     const activeTrip = tickets.find((ticket) => ticket.truckId === truck.id && ticket.status === 'ACTIVE')
-    const activeRoute = activeTrip?.route?.streets || []
-    const currentStopIndex = activeTrip?.checkpoints.reduce((lastIndex, checkpoint) =>
-      Math.max(lastIndex, activeRoute.findIndex((street) => street.id === checkpoint.routeCheckpointId)),
-    -1) ?? -1
     setScanLog((current) => [{
       time: new Date().toISOString(),
       truckId: truck.displayId,
@@ -1308,7 +1357,6 @@ export default function TrackingPage() {
     }, ...current])
     return {
       truck: { ...truck, qrImage: data.qrCode },
-      nextStop: activeRoute[currentStopIndex + 1]?.name || null,
     }
   }
 
@@ -1339,14 +1387,6 @@ export default function TrackingPage() {
         ...(guideId ? { guideId } : {}),
         ...(eta ? { estimatedArrivalAt: new Date(eta).toISOString() } : {}),
       },
-    })
-    await refresh()
-  }
-
-  async function recordArrival(tripId, streetName, qrCodeValue) {
-    await authenticatedRequest(`/trips/${tripId}/checkpoints`, {
-      method: 'POST',
-      body: { streetName, qrCodeValue, completed: false },
     })
     await refresh()
   }
@@ -1418,7 +1458,7 @@ export default function TrackingPage() {
             trucks={trucks} tickets={tickets} routes={routes} guides={guides} scanLog={scanLog} workingId={workingId}
             currentUserId={user.id} isSuperAdmin={user.role === 'SUPER_ADMIN'}
             onScan={handleScan} onRegister={handleRegister} onStart={startRoute}
-            onArrive={recordArrival} onSetPosition={setTripPosition}
+            onSetPosition={setTripPosition}
             onSelectTruck={setWorkingId}
             onComplete={completeRoute} onStatus={setStatus}
           />

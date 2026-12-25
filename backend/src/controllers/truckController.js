@@ -49,6 +49,10 @@ export async function saveRoute(req, res) {
   res.status(req.params.id ? 200 : 201).json({ data: await truckService.saveRoute(req.body, req, req.params.id) })
 }
 
+export async function deleteRoute(req, res) {
+  res.json({ data: await truckService.deleteRoute(req.params.id, req) })
+}
+
 export async function createTrip(req, res) {
   res.status(201).json({ data: await truckService.createTrip(req.body, req) })
 }

@@ -7,7 +7,13 @@ const config: CapacitorConfig = {
   server: {
     androidScheme: 'https'
   },
+  android: {
+    useLegacyBridge: true
+  },
   plugins: {
+    CapacitorHttp: {
+      enabled: true
+    },
     CapacitorUpdater: {
       autoUpdate: 'atBackground',
       appReadyTimeout: 10000,

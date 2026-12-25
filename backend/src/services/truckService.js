@@ -6,6 +6,7 @@ import { AppError, notFound } from '../utils/errors.js'
 import { pagination, paginated } from '../utils/pagination.js'
 import { publishNotification } from './notificationEvents.js'
 import { publishTrackingUpdate } from './trackingEvents.js'
+import { nearestRouteCheckpoint } from '../utils/routeLocation.js'
 
 export async function listTrucks(req) {
   const { skip, take, page, limit } = pagination(req.query)
@@ -166,6 +167,40 @@ export async function saveRoute(input, req, id) {
   return route
 }
 
+export async function deleteRouteInTransaction(tx, id, req) {
+  const route = await tx.route.findUnique({
+    where: { id },
+    select: { id: true, name: true, _count: { select: { trips: true } } },
+  })
+  if (!route) throw notFound('Route not found.')
+
+  const activeTrip = await tx.tripTicket.findFirst({
+    where: { routeId: id, status: 'ACTIVE' },
+    select: { id: true },
+  })
+  if (activeTrip) {
+    throw new AppError(409, 'An active trip is using this route. Remove or change that trip before deleting it.', 'ROUTE_IN_USE')
+  }
+
+  await tx.route.delete({ where: { id } })
+  await writeAudit(tx, req, {
+    action: 'ROUTE_DELETED',
+    entityType: 'Route',
+    entityId: route.id,
+    metadata: { routeName: route.name, detachedTripCount: route._count.trips },
+  })
+  return { id: route.id, name: route.name, detachedTripCount: route._count.trips }
+}
+
+export async function deleteRoute(id, req) {
+  const deletedRoute = await prisma.$transaction(
+    (tx) => deleteRouteInTransaction(tx, id, req),
+    { isolationLevel: 'Serializable' },
+  )
+  publishTrackingUpdate()
+  return deletedRoute
+}
+
 export async function createTrip(input, req) {
   const trip = await prisma.$transaction(async (tx) => {
     if (!input.routeId) throw new AppError(400, 'Choose an active route before dispatch.', 'TRIP_ROUTE_REQUIRED')
@@ -245,15 +280,43 @@ export async function getGuideActiveTrip(req) {
 
 export async function updateGuideTripPosition(tripId, input, req) {
   const updatedAt = new Date()
-  const result = await prisma.tripTicket.updateMany({
-    where: { id: tripId, guideId: req.user.id, status: 'ACTIVE' },
-    data: { latitude: input.latitude, longitude: input.longitude, locationUpdatedAt: updatedAt },
+  const result = await prisma.$transaction(async (tx) => {
+    const trip = await tx.tripTicket.findFirst({
+      where: { id: tripId, guideId: req.user.id, status: 'ACTIVE' },
+      include: {
+        truck: { select: { currentStreet: true } },
+        route: { select: { checkpoints: { orderBy: { sequence: 'asc' } } } },
+      },
+    })
+    if (!trip) {
+      throw notFound('This Guide has no active route for this trip. Tracking has stopped.')
+    }
+
+    const nearbyCheckpoint = nearestRouteCheckpoint(trip.route?.checkpoints, input)
+    const updatedTrip = await tx.tripTicket.updateMany({
+      where: { id: trip.id, guideId: req.user.id, routeId: trip.routeId, status: 'ACTIVE' },
+      data: { latitude: input.latitude, longitude: input.longitude, locationUpdatedAt: updatedAt },
+    })
+    if (!updatedTrip.count) {
+      throw notFound('This Guide has no active route for this trip. Tracking has stopped.')
+    }
+    if (nearbyCheckpoint) {
+      await tx.truck.update({
+        where: { id: trip.truckId },
+        data: { currentStreet: nearbyCheckpoint.streetName },
+      })
+    }
+
+    return {
+      tripId: trip.id,
+      latitude: input.latitude,
+      longitude: input.longitude,
+      locationUpdatedAt: updatedAt,
+      currentStreet: nearbyCheckpoint?.streetName || trip.truck.currentStreet,
+    }
   })
-  if (!result.count) {
-    throw notFound('This Guide has no active route for this trip. Tracking has stopped.')
-  }
   publishTrackingUpdate()
-  return { tripId, latitude: input.latitude, longitude: input.longitude, locationUpdatedAt: updatedAt }
+  return result
 }
 
 export async function addCheckpoint(tripId, input, req) {

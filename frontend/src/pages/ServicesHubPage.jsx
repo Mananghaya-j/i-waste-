@@ -1,4 +1,5 @@
-import { Link } from 'react-router-dom'
+import { useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import ServicePageLayout from '../layouts/ServicePageLayout.jsx'
 import managementLogo from '../assets/managementLogo.jpg'
 
@@ -14,7 +15,7 @@ const SERVICES = [
   },
   {
     id: 'tree',
-    to: '/tree-waterways',
+    to: '/tree',
     icon: 'tree',
     title: 'Tree cutting & pruning',
     description: 'Ask for a tree on your land to be trimmed or removed, or report a hazardous tree.',
@@ -23,7 +24,7 @@ const SERVICES = [
   },
   {
     id: 'waterway',
-    to: '/tree-waterways',
+    to: '/waterway',
     icon: 'drop',
     title: 'Canal & waterway cleaning',
     description: 'Report a clogged or dirty public canal, drainage, or waterway so it can be cleared.',
@@ -44,7 +45,7 @@ const SERVICES = [
 const STEPS = [
   { title: 'Choose a service', text: 'Pick the request that matches what you need.' },
   { title: 'Fill in the form', text: 'Add your contact details, location, and a clear photo.' },
-  { title: 'Track your request', text: 'Use your reference number to follow its status.' },
+  { title: 'Submit your request', text: 'Send the form and save the reference number you receive.' },
 ]
 
 function ServiceIcon({ name, size = 30 }) {
@@ -94,15 +95,28 @@ const HUB_STYLES = `
 .sv-hero p { margin: 0; max-width: 480px; font-size: clamp(1rem, 2vw, 1.25rem); line-height: 1.4; font-weight: 500; color: #124a2d; }
 .sv-hero-cta { display: inline-flex; align-items: center; margin-top: 24px; min-height: 48px; padding: 0 1.75em; border-radius: 999px; background: #111; color: #fff; font-weight: 600; text-decoration: none; }
 .sv-hero-cta:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
-.sv-process { margin: 34px 0 42px; max-width: 1120px; margin-inline: auto; }
-.sv-process-heading { margin-bottom: 18px; }
-.sv-process-heading p { margin: 0; color: #398043; font-size: 0.6875rem; font-weight: 700; letter-spacing: .12em; }
-.sv-steps { position: relative; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 0; padding: 0; list-style: none; }
-.sv-steps li { display: flex; min-height: 132px; flex-direction: column; align-items: center; gap: 10px; padding: 0.75em 1em 0.875em; border: 1px solid #dce8e0; border-radius: 16px; background: #fff; text-align: center; }
-.sv-step-num { display: grid; place-items: center; width: 48px; height: 48px; border: 5px solid #eff5f1; border-radius: 50%; background: #0f5a3c; color: #fff; font-size: 1.0625rem; font-weight: 700; }
-.sv-steps strong { display: block; margin-bottom: 5px; color: #10281c; font-size: 1rem; }
-.sv-steps li div > span { color: #4f6157; font-size: 0.875rem; line-height: 1.5; }
-.sv-request-list { max-width: 1120px; margin: 0 auto 36px; }
+.sv-process { max-width: 1120px; margin: 36px auto 44px; }
+.sv-process-heading { margin-bottom: 16px; }
+.sv-process-heading h2 { margin: 0; color: #398043; font-size: 0.75rem; font-weight: 700; letter-spacing: .12em; }
+.sv-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.sv-step { display: flex; flex-direction: column; align-items: center; gap: 12px; padding: 22px 20px; border: 1px solid #dce8e0; border-radius: 18px; background: #fff; text-align: center; }
+.sv-step-num { display: grid; flex: none; place-items: center; width: 48px; height: 48px; border: 5px solid #e0f1e6; border-radius: 50%; background: #0f5a3c; color: #fff; font-size: 1.0625rem; font-weight: 700; }
+.sv-step strong, .sv-track-copy h3 { display: block; margin: 0 0 4px; color: #10281c; font-size: 1.0625rem; }
+.sv-step-text { color: #4f6157; font-size: 0.875rem; line-height: 1.5; }
+.sv-track { display: flex; max-width: 1120px; margin: 0 auto 36px; flex-direction: row; align-items: center; justify-content: space-between; gap: 24px; padding: 22px 24px; border: 1px solid #b7dcc0; border-radius: 18px; background: linear-gradient(135deg, #f1f9ee, #e3f3e8); text-align: left; }
+.sv-track-copy { display: flex; align-items: center; gap: 14px; }
+.sv-track-icon { display: grid; width: 48px; height: 48px; flex: none; place-items: center; border-radius: 14px; color: #0f5a3c; background: #e0f1e6; }
+.sv-track-copy p { margin: 0 0 4px; color: #398043; font-size: .625rem; font-weight: 700; letter-spacing: .1em; }
+.sv-track-copy h2 { display: block; margin: 0 0 4px; color: #10281c; font-size: 1.25rem; }
+.sv-track-copy div > span { color: #4f6157; font-size: .8125rem; }
+.sv-track-form { display: flex; width: min(480px, 50%); gap: 8px; }
+.sv-track-form input { min-width: 0; flex: 1; min-height: 46px; padding: 0 14px; border: 1px solid #b7d3bd; border-radius: 12px; color: #10281c; background: #fff; font: inherit; font-size: 1rem; }
+.sv-track-form input:focus { border-color: #38884a; outline: 2px solid rgba(56, 136, 74, .25); }
+.sv-track-form button { display: inline-flex; flex: none; min-height: 46px; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 0; border-radius: 12px; color: #fff; background: #0f5a3c; font: inherit; font-size: 0.875rem; font-weight: 600; cursor: pointer; }
+.sv-track-form button:hover { background: #0b4930; }
+.sv-track-form button:focus-visible { outline: 3px solid #1f9d63; outline-offset: 2px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.sv-request-list { max-width: 1120px; margin: 0 auto 36px; scroll-margin-top: 96px; }
 .sv-request-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .sv-request-heading h2 { margin: 0; color: #10281c; font-size: clamp(1.375rem, 3vw, 1.875rem); line-height: 1.2; }
 .sv-request-heading > span { color: #4f6157; font-size: 0.875rem; }
@@ -121,9 +135,16 @@ const HUB_STYLES = `
 .sv-card-go { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 40px; padding: 0 1em; border-radius: 999px; background: #0f5a3c; color: #fff; font-size: 0.875rem; font-weight: 600; }
 @media (max-width: 860px) { .sv-hub-grid { grid-template-columns: 1fr; } }
 @media (max-width: 820px) { .sv-hero-art { opacity: .55; } .sv-hero-inner { padding: 2.5em 1em; } }
-@media (max-width: 600px) {
+@media (max-width: 1180px) { .sv-process, .sv-track, .sv-request-list { margin-inline: 16px; } }
+@media (max-width: 760px) {
   .sv-steps { grid-template-columns: 1fr; }
-  .sv-steps li { min-height: 0; flex-direction: row; align-items: flex-start; text-align: left; }
+  .sv-step { flex-direction: row; align-items: flex-start; text-align: left; }
+  .sv-track { flex-direction: column; align-items: stretch; gap: 16px; padding: 18px; }
+  .sv-track-form { width: 100%; }
+}
+@media (max-width: 600px) {
+  .sv-track-form { flex-direction: column; }
+  .sv-track-form input { flex: none; }
   .sv-request-heading { align-items: flex-start; flex-direction: column; }
   .sv-card-foot { flex-direction: column; align-items: stretch; }
   .sv-card-go { justify-content: center; }
@@ -170,12 +191,40 @@ function HeroArt() {
             </g>
           ))}
         </g>
+        <g transform="translate(20 -30)">
+          <rect width="34" height="48" rx="8" fill="#f4d35e" />
+          <rect y="12" width="34" height="8" fill="#e0b93a" />
+        </g>
+        <g transform="translate(150 -60)">
+          <path d="M12 0h14v22c10 8 14 20 14 34v38H0V56c0-14 4-26 12-34Z" fill="#2f7d46" />
+          <rect x="10" y="-6" width="18" height="10" rx="3" fill="#1f6b3a" />
+        </g>
+        <g transform="translate(75 -8) rotate(-12)">
+          <rect width="70" height="46" rx="4" fill="#eaf5dc" />
+          <path d="M8 12h54M8 22h54M8 32h34" stroke="#8cc57f" strokeWidth="3" strokeLinecap="round" />
+        </g>
+      </g>
+      <g fill="none" stroke="#3f8f4f" strokeWidth="2" strokeLinecap="round" opacity=".55">
+        <path d="M470 330c-10-60 10-110 50-140 20 60 5 120-50 140Z" />
+        <path d="M470 330c15-45 30-80 50-140" />
+        <path d="M850 340c10-50-5-90-40-115-18 50-10 95 40 115Z" />
+        <path d="M850 340c-10-35-22-68-40-115" />
+        <path d="M380 340c-5-35 5-65 30-85 12 40 2 75-30 85Z" />
       </g>
     </svg>
   )
 }
 
 export default function ServicesHubPage() {
+  const navigate = useNavigate()
+  const [reference, setReference] = useState('')
+
+  function openTracking(event) {
+    event.preventDefault()
+    const value = reference.trim()
+    if (value) navigate(`/request-tracking?reference=${encodeURIComponent(value)}`)
+  }
+
   return (
     <ServicePageLayout hub>
       <style>{HUB_STYLES}</style>
@@ -189,23 +238,35 @@ export default function ServicesHubPage() {
       </section>
 
       <section className="sv-process" aria-labelledby="sv-process-title">
-        <div className="sv-process-heading"><p id="sv-process-title">HOW IT WORKS</p></div>
-        <ol className="sv-steps" aria-label="How requests work">
+        <div className="sv-process-heading"><h2 id="sv-process-title">HOW IT WORKS</h2></div>
+        <ol className="sv-steps">
           {STEPS.map((step, index) => (
-            <li key={step.title}>
+            <li key={step.title} className="sv-step">
               <span className="sv-step-num" aria-hidden="true">{index + 1}</span>
-              <div><strong>{step.title}</strong><span>{step.text}</span></div>
+              <div><strong>{step.title}</strong><span className="sv-step-text">{step.text}</span></div>
             </li>
           ))}
         </ol>
       </section>
 
-      <section className="sv-request-list" aria-labelledby="sv-services-title">
+      <section className="sv-track" aria-labelledby="sv-track-title">
+        <div className="sv-track-copy">
+          <span className="sv-track-icon" aria-hidden="true"><ServiceIcon name="form" size={24} /></span>
+          <div><p>ALREADY SUBMITTED?</p><h2 id="sv-track-title">Track your request</h2><span>Enter your reference number to check its status.</span></div>
+        </div>
+        <form className="sv-track-form" onSubmit={openTracking}>
+          <label className="sr-only" htmlFor="service-tracking-reference">Request reference number</label>
+          <input id="service-tracking-reference" value={reference} onChange={(event) => setReference(event.target.value)} placeholder="e.g. IW-PU-000001" minLength={8} maxLength={32} autoComplete="off" required />
+          <button type="submit">Check status <ServiceIcon name="arrow" size={16} /></button>
+        </form>
+      </section>
+
+      <section id="sv-services" className="sv-request-list" aria-labelledby="sv-services-title">
         <div className="sv-request-heading">
           <div><h2 id="sv-services-title">What do you need help with?</h2></div>
           <span>Choose a service to get started</span>
         </div>
-        <div id="sv-services" className="sv-hub-grid">
+        <div className="sv-hub-grid">
           {SERVICES.map((service) => (
             <Link key={service.id} to={service.to} className="sv-card" aria-label={`${service.title}. ${service.description}`}>
               <span className="sv-card-icon"><ServiceIcon name={service.icon} /></span>

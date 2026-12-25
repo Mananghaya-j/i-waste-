@@ -1,7 +1,22 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { authenticatedRequest } from '../services/authApi.js'
+import AdminDataTable from './AdminDataTable.jsx'
 import ModalDialog from './ModalDialog.jsx'
 import { listData } from '../utils/apiResponse.js'
+import {
+  closestRoadStart,
+  connectedRoadOptions,
+  connectRoadSelection,
+  loadOsmRoadNetwork,
+  MAX_ROUTE_ROADS,
+  MAX_ROUTE_STOPS,
+  mapOrderedStreetList,
+  parseStreetList,
+  routeCheckpointsFromRoads,
+  searchOsmAddresses,
+} from '../utils/osmRoadNetwork.js'
+import { readDocxRouteRows } from '../utils/docxRouteImport.js'
+import RouteMap from './RouteMap.jsx'
 
 const EMPTY_CHECKPOINT = { streetName: '', latitude: '', longitude: '' }
 const EMPTY_TRUCK = {
@@ -60,6 +75,78 @@ async function fetchAllPages(path, resourceName) {
   ]
 }
 
+function RouteAddressControl({
+  id,
+  label,
+  value,
+  onChange,
+  onSearch,
+  searching,
+  results,
+  candidateId,
+  onSelect,
+  selectedAddress,
+  onClear,
+  error,
+  status,
+  helpText,
+}) {
+  return (
+    <>
+      <div className="admin-route-builder__address">
+        <label htmlFor={id}>{label}</label>
+        <div>
+          <input
+            id={id}
+            type="search"
+            value={value}
+            maxLength="200"
+            placeholder="Street, barangay, or landmark"
+            onChange={(event) => onChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault()
+                onSearch()
+              }
+            }}
+          />
+          <button type="button" className="admin-button" onClick={onSearch} disabled={searching}>
+            {searching ? 'Searching…' : 'Find address'}
+          </button>
+        </div>
+        <small>{helpText}</small>
+      </div>
+      {results.length > 1 && (
+        <label className="admin-route-builder__address-choice">
+          Choose the matching address
+          <select
+            value={candidateId}
+            onChange={(event) => {
+              const address = results.find((candidate) => candidate.id === event.target.value)
+              if (address) onSelect(address)
+            }}
+          >
+            <option value="">Select an address</option>
+            {results.map((address) => (
+              <option key={address.id} value={address.id}>{address.displayName}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {selectedAddress && (
+        <>
+          <p className="admin-route-builder__address-result">Selected: {selectedAddress.displayName}</p>
+          <button type="button" className="admin-button admin-button--small admin-button--quiet" onClick={onClear}>
+            Clear starting point
+          </button>
+        </>
+      )}
+      {error && <p className="admin-message admin-message--error" role="alert">{error}</p>}
+      {status && <p className="admin-panel-note" role="status">{status}</p>}
+    </>
+  )
+}
+
 function FleetManagement() {
   const [trucks, setTrucks] = useState([])
   const [routes, setRoutes] = useState([])
@@ -73,19 +160,46 @@ function FleetManagement() {
   const [statusSelection, setStatusSelection] = useState({})
   const [managedTruckId, setManagedTruckId] = useState('')
   const [pendingTripAction, setPendingTripAction] = useState(null)
+  const [pendingRouteDelete, setPendingRouteDelete] = useState(null)
+  const [routeDeleteError, setRouteDeleteError] = useState('')
   const [routeHistoryTruck, setRouteHistoryTruck] = useState(null)
   const [routeHistory, setRouteHistory] = useState([])
   const [routeHistoryLoading, setRouteHistoryLoading] = useState(false)
   const [routeHistoryError, setRouteHistoryError] = useState('')
-  const [sortField, setSortField] = useState('truckId')
-  const [sortDirection, setSortDirection] = useState('asc')
-  const [truckPage, setTruckPage] = useState(1)
-  const [trucksPerPage, setTrucksPerPage] = useState(10)
   const [selectedTruckId, setSelectedTruckId] = useState('')
   const [selectedRouteId, setSelectedRouteId] = useState('')
   const [truckForm, setTruckForm] = useState(EMPTY_TRUCK)
   const [routeForm, setRouteForm] = useState({ name: '', description: '', isActive: true })
   const [checkpoints, setCheckpoints] = useState([{ ...EMPTY_CHECKPOINT }])
+  const [guidedRouteBuilding, setGuidedRouteBuilding] = useState(true)
+  const [roadNetwork, setRoadNetwork] = useState([])
+  const [selectedRoads, setSelectedRoads] = useState([])
+  const [roadMapReady, setRoadMapReady] = useState(false)
+  const roadBounds = useRef(null)
+  const [roadLoading, setRoadLoading] = useState(false)
+  const [roadError, setRoadError] = useState('')
+  const [roadStatus, setRoadStatus] = useState('')
+  const roadRequest = useRef(null)
+  const roadAutoLoadAttempted = useRef(false)
+  const loadRoadsRef = useRef(null)
+  const [startAddress, setStartAddress] = useState('')
+  const [addressResults, setAddressResults] = useState([])
+  const [selectedAddress, setSelectedAddress] = useState(null)
+  const [addressCandidateId, setAddressCandidateId] = useState('')
+  const [addressSearching, setAddressSearching] = useState(false)
+  const [addressError, setAddressError] = useState('')
+  const [addressStatus, setAddressStatus] = useState('')
+  const [streetListText, setStreetListText] = useState('')
+  const [docxRouteRows, setDocxRouteRows] = useState([])
+  const [selectedDocxRouteId, setSelectedDocxRouteId] = useState('')
+  const [docxImporting, setDocxImporting] = useState(false)
+  const [docxImportNotice, setDocxImportNotice] = useState('')
+  const addressRequest = useRef(null)
+  const lastAddressSearch = useRef(0)
+  const updateRoadBounds = useCallback((bounds) => {
+    roadBounds.current = bounds
+    setRoadMapReady(true)
+  }, [])
   const [tripTruckId, setTripTruckId] = useState('')
   const [tripRouteId, setTripRouteId] = useState('')
   const [tripGuideId, setTripGuideId] = useState('')
@@ -123,6 +237,27 @@ function FleetManagement() {
     Promise.resolve().then(() => active && refresh())
     return () => { active = false }
   }, [refresh])
+
+  useEffect(() => () => {
+    const controller = roadRequest.current
+    roadRequest.current = null
+    controller?.abort()
+    const addressController = addressRequest.current
+    addressRequest.current = null
+    addressController?.abort()
+  }, [])
+
+  useEffect(() => {
+    if (
+      !roadMapReady ||
+      selectedRouteId ||
+      !guidedRouteBuilding ||
+      addressSearching ||
+      roadAutoLoadAttempted.current
+    ) return
+    roadAutoLoadAttempted.current = true
+    loadRoadsRef.current?.()
+  }, [addressSearching, guidedRouteBuilding, roadMapReady, selectedAddress?.id, selectedRouteId])
 
   useEffect(() => {
     if (!routeHistoryTruck) return undefined
@@ -209,6 +344,23 @@ function FleetManagement() {
       await refresh()
     } catch (requestError) {
       setError(requestError.message || 'Route information could not be saved.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function confirmRouteDelete() {
+    if (!pendingRouteDelete) return
+    setSaving(true)
+    setRouteDeleteError('')
+    try {
+      await authenticatedRequest(`/routes/${pendingRouteDelete.id}`, { method: 'DELETE' })
+      setNotice(`Route "${pendingRouteDelete.name}" deleted.`)
+      setPendingRouteDelete(null)
+      selectRoute('')
+      await refresh()
+    } catch (requestError) {
+      setRouteDeleteError(requestError.message || 'The route could not be deleted.')
     } finally {
       setSaving(false)
     }
@@ -343,10 +495,290 @@ function FleetManagement() {
   }
 
   function selectRoute(id) {
+    roadRequest.current?.abort()
+    roadRequest.current = null
+    addressRequest.current?.abort()
+    addressRequest.current = null
+    setRoadLoading(false)
+    setAddressSearching(false)
+    setRoadNetwork([])
     setSelectedRouteId(id)
+    roadAutoLoadAttempted.current = false
+    setStreetListText('')
+    setDocxRouteRows([])
+    setSelectedDocxRouteId('')
+    setDocxImportNotice('')
     const selected = routeFormFrom(routes.find((route) => route.id === id))
     setRouteForm(selected.form)
     setCheckpoints(selected.checkpoints)
+    setGuidedRouteBuilding(!id)
+    setSelectedRoads([])
+    setRoadError('')
+    setRoadStatus('')
+    setAddressResults([])
+    setSelectedAddress(null)
+    setAddressCandidateId('')
+    setAddressError('')
+    setAddressStatus('')
+  }
+
+  async function importRouteDocument(file) {
+    setDocxImporting(true)
+    setDocxImportNotice('')
+    setRoadError('')
+    try {
+      const result = await readDocxRouteRows(file)
+      setDocxRouteRows(result.routes)
+      setSelectedDocxRouteId(result.routes[0].id)
+      setStreetListText(result.routes[0].routeText)
+      setDocxImportNotice(result.hasWarnings
+        ? `Read ${result.routes.length} route${result.routes.length === 1 ? '' : 's'} from AREA ROUTE only. Formatting was simplified; review the selected route.`
+        : `Read ${result.routes.length} route${result.routes.length === 1 ? '' : 's'} from AREA ROUTE only. The document was processed on this device.`)
+    } catch (importError) {
+      setDocxRouteRows([])
+      setSelectedDocxRouteId('')
+      setRoadError(importError.message || 'The Word document could not be read. Paste the route text instead.')
+    } finally {
+      setDocxImporting(false)
+    }
+  }
+
+  function chooseDocxRoute(routeId) {
+    const route = docxRouteRows.find((candidate) => candidate.id === routeId)
+    setSelectedDocxRouteId(routeId)
+    if (route) setStreetListText(route.routeText)
+    setRoadError('')
+    setRoadStatus('')
+  }
+
+  function clearStreetRoute() {
+    roadRequest.current?.abort()
+    roadRequest.current = null
+    setRoadLoading(false)
+    roadAutoLoadAttempted.current = false
+    setRoadNetwork([])
+    setSelectedRoads([])
+    setCheckpoints([{ ...EMPTY_CHECKPOINT }])
+    setRoadError('')
+    setRoadStatus('')
+  }
+
+  function chooseStartingAddress(address) {
+    clearStreetRoute()
+    setSelectedAddress(address)
+    setAddressCandidateId(address.id)
+    setAddressError('')
+    setAddressStatus('Starting area selected. Load mapped streets to snap the route to a nearby road.')
+  }
+
+  function clearStartingAddress() {
+    addressRequest.current?.abort()
+    addressRequest.current = null
+    setAddressSearching(false)
+    setStartAddress('')
+    setSelectedAddress(null)
+    setAddressResults([])
+    setAddressCandidateId('')
+    setAddressError('')
+    setAddressStatus('Starting point cleared. The first listed street or map selection will define the route start.')
+    clearSelectedRoads()
+  }
+
+  async function searchStartingAddress() {
+    if (addressSearching) return
+    const now = Date.now()
+    if (now - lastAddressSearch.current < 1000) {
+      setAddressError('Please wait a moment before searching again.')
+      return
+    }
+    addressRequest.current?.abort()
+    const controller = new AbortController()
+    addressRequest.current = controller
+    lastAddressSearch.current = now
+    let timedOut = false
+    const timeout = window.setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, 15000)
+    setAddressSearching(true)
+    setAddressError('')
+    setAddressStatus('')
+    setAddressResults([])
+    setSelectedAddress(null)
+    setAddressCandidateId('')
+    try {
+      const addresses = await searchOsmAddresses(startAddress, controller.signal)
+      if (addressRequest.current !== controller) return
+      setAddressResults(addresses)
+      if (addresses.length === 1) {
+        chooseStartingAddress(addresses[0])
+      } else {
+        setAddressStatus('Choose the matching starting area from the list.')
+      }
+    } catch (requestError) {
+      if (addressRequest.current === controller) {
+        setAddressError(requestError.name === 'AbortError' && timedOut
+          ? 'Address search took too long. Try again or enter a nearby address.'
+          : requestError.message || 'Address search failed. Try a nearby address instead.')
+      }
+    } finally {
+      window.clearTimeout(timeout)
+      if (addressRequest.current === controller) {
+        addressRequest.current = null
+        setAddressSearching(false)
+      }
+    }
+  }
+
+  function mapStreetList() {
+    if (!roadNetwork.length) {
+      setRoadError('Load mapped streets for this map area before mapping the list.')
+      return
+    }
+    setRoadError('')
+    setRoadStatus('')
+    try {
+      const streetNames = parseStreetList(streetListText)
+      const route = mapOrderedStreetList(roadNetwork, streetNames, selectedAddress?.position || null)
+      if (route.unmatched.length) {
+        const preview = route.unmatched.slice(0, 5).join(', ')
+        const remaining = route.unmatched.length > 5 ? ` and ${route.unmatched.length - 5} more` : ''
+        setRoadError(`No mapped street was found for: ${preview}${remaining}. Check the names and starting point, then try again.`)
+        return
+      }
+      if (route.outOfRange) {
+        setRoadError('The selected starting point is more than 150 m from a truck-suitable mapped street. Choose a closer starting point or clear it before mapping the list.')
+        return
+      }
+      if (route.routeLimit) {
+        setRoadError(`The full mapped street needs more than ${MAX_ROUTE_STOPS} route stops. Split it into shorter routes to keep saving and map previews responsive.`)
+        return
+      }
+      if (route.needsStart) {
+        setRoadError('The first entry must match a mapped street when no starting point is selected. Check the name or select a starting point.')
+        return
+      }
+      if (route.disconnected || !route.roads.length) {
+        setRoadError('The listed streets could not be connected using the mapped roads. Check their order or load a different map area.')
+        return
+      }
+
+      const mappedRoads = route.roads
+      if (mappedRoads.length > MAX_ROUTE_ROADS) {
+        setRoadError(`The mapped route exceeds the ${MAX_ROUTE_STOPS}-stop limit. Split it into shorter route sections.`)
+        return
+      }
+      setSelectedRoads(mappedRoads)
+      setCheckpoints(routeCheckpointsFromRoads(mappedRoads, selectedAddress))
+      setRoadStatus(
+        `Mapped ${streetNames.length} listed street${streetNames.length === 1 ? '' : 's'}${selectedAddress ? ' from the selected starting point' : ' from the first entry (start)'} to the last entry (end), covering their full mapped road sections in a ${(route.totalDistanceMeters / 1000).toFixed(1)} km route. Review the map and reset if needed.` +
+        (route.fallbacks?.length
+          ? ` ${route.fallbacks.length} name${route.fallbacks.length === 1 ? '' : 's'} had no exact match; nearest mapped streets were used. Check these sections on the map.`
+          : '') +
+        (route.ambiguous.length
+          ? ` ${route.ambiguous.length} name${route.ambiguous.length === 1 ? '' : 's'} matched multiple road sections; verify their locations.`
+          : ''),
+      )
+    } catch (routeError) {
+      setRoadError(routeError.message || 'The street list could not be mapped. Check the names and try again.')
+    }
+  }
+
+  async function loadRoads() {
+    if (!roadBounds.current) {
+      setRoadError('The map area is not ready yet. Wait for the map, then try again.')
+      return
+    }
+    roadRequest.current?.abort()
+    const controller = new AbortController()
+    roadRequest.current = controller
+    let timedOut = false
+    const timeout = window.setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, 30000)
+    setRoadLoading(true)
+    setRoadError('')
+    setRoadStatus('')
+    setRoadNetwork([])
+    setSelectedRoads([])
+    setCheckpoints([{ ...EMPTY_CHECKPOINT }])
+    try {
+      const roads = await loadOsmRoadNetwork(roadBounds.current, controller.signal)
+      if (roadRequest.current !== controller) return
+      setRoadNetwork(roads)
+      const selectableCount = roads.filter((road) => road.selectable).length
+      const addressStart = selectedAddress && closestRoadStart(roads, selectedAddress.position)
+      if (addressStart) {
+        const next = [addressStart]
+        setSelectedRoads(next)
+        setCheckpoints(routeCheckpointsFromRoads(next, selectedAddress))
+        setRoadStatus(`Route starts on ${addressStart.name}, about ${Math.round(addressStart.distanceMeters)} m from the selected address. Click any suitable street to continue; the map will find a mapped connection.`)
+      } else if (selectedAddress) {
+        setRoadStatus('No truck-suitable mapped street was found within 150 m. Choose a street on the map or move the address closer to a road.')
+      } else {
+        setRoadStatus(selectableCount
+          ? `${selectableCount} mapped street sections are ready. Click any suitable street to start.`
+          : 'No named streets suitable for truck routes were found here. Move the map or enter stops manually.')
+      }
+    } catch (requestError) {
+      if (roadRequest.current === controller) {
+        setRoadError(requestError.name === 'AbortError' && timedOut
+          ? 'Loading mapped streets took too long. Try again or enter stops manually.'
+          : requestError.message || 'Mapped streets could not be loaded. Enter stops manually.')
+      }
+    } finally {
+      window.clearTimeout(timeout)
+      if (roadRequest.current === controller) {
+        roadRequest.current = null
+        setRoadLoading(false)
+      }
+    }
+  }
+  loadRoadsRef.current = loadRoads
+
+  function chooseRoad(road, position = null) {
+    if (selectedRoads.length >= MAX_ROUTE_ROADS) {
+      setRoadError(`This route has reached the ${MAX_ROUTE_STOPS}-stop limit. Reset the route to start a shorter route.`)
+      return
+    }
+    const result = connectRoadSelection(
+      roadNetwork,
+      selectedRoads,
+      road,
+      selectedAddress?.position,
+      position,
+    )
+    if (result.reason) {
+      const messages = {
+        ROAD_UNAVAILABLE: 'That street is not available for truck routes.',
+        NO_START_ROAD: 'No suitable mapped street was found close enough to the selected address. Choose a closer address or clear the starting point.',
+        NO_MAPPED_CONNECTION: 'No suitable mapped road connection reaches that street. Move the map and load more streets, or choose another street.',
+        ROUTE_LIMIT: 'Adding that street would exceed the route stop limit. Reset the route to start a shorter route.',
+      }
+      setRoadError(messages[result.reason] || 'That street could not be added to this route.')
+      setRoadStatus('')
+      return
+    }
+    setSelectedRoads(result.roads)
+    setCheckpoints(routeCheckpointsFromRoads(result.roads, selectedAddress))
+    setStreetListText((current) => current ? `${current}\n${road.name}` : road.name)
+    setRoadError('')
+    setRoadStatus(`${road.name} was added to the street list.`)
+  }
+
+  function clearSelectedRoads() {
+    setSelectedRoads([])
+    setCheckpoints([{ ...EMPTY_CHECKPOINT }])
+    setRoadError('')
+    setRoadStatus('')
+  }
+
+  function resetRouteSelection() {
+    clearSelectedRoads()
+    setRoadStatus(selectedAddress
+      ? 'Route reset. The selected address is still the starting point. Click any suitable street to map a new route.'
+      : 'Route reset. Click any suitable street on the map to start a new route.')
   }
 
   function openRouteHistory(truck) {
@@ -365,20 +797,6 @@ function FleetManagement() {
     ['IDLE', 'ROUTE_COMPLETED'].includes(truck.status) &&
     !activeTickets.some((ticket) => ticket.truckId === truck.id),
   )
-  const sortedTrucks = [...visibleTrucks].sort((left, right) => {
-    const ticketFor = (truck) => visibleTickets.find((ticket) => ticket.truckId === truck.id)
-    const valueFor = (truck) => {
-      if (sortField === 'status') return truck.status
-      if (sortField === 'route') return ticketFor(truck)?.route?.name || ''
-      if (sortField === 'position') return truck.currentStreet || ''
-      return truck.truckId
-    }
-    return String(valueFor(left)).localeCompare(String(valueFor(right)), undefined, { numeric: true, sensitivity: 'base' }) *
-      (sortDirection === 'asc' ? 1 : -1)
-  })
-  const pageCount = Math.max(1, Math.ceil(sortedTrucks.length / trucksPerPage))
-  const currentPage = Math.min(truckPage, pageCount)
-  const pageTrucks = sortedTrucks.slice((currentPage - 1) * trucksPerPage, currentPage * trucksPerPage)
   const managedTruck = visibleTrucks.find((truck) => truck.id === managedTruckId)
   const managedTicket = managedTruck && activeTickets.find((ticket) => ticket.truckId === managedTruck.id)
   const managedStops = managedTicket?.route?.checkpoints || []
@@ -391,12 +809,27 @@ function FleetManagement() {
   const selectedDispatchTruck = visibleTrucks.find((truck) => truck.id === tripTruckId)
   const selectedDispatchRoute = routes.find((route) => route.id === tripRouteId)
   const selectedDispatchGuide = guides.find((guide) => guide.id === tripGuideId)
+  const suggestedRoads = connectedRoadOptions(roadNetwork, selectedRoads)
 
-  function sortTrucksBy(field) {
-    setSortDirection((current) => sortField === field && current === 'asc' ? 'desc' : 'asc')
-    setSortField(field)
-    setTruckPage(1)
-  }
+  const fleetColumns = [
+    { id: 'truckId', name: 'Truck', sortable: true, selector: (truck) => truck.truckId, cell: (truck) => <>{truck.truckId}<small>{truck.plateNumber}</small></> },
+    { id: 'status', name: 'Status', sortable: true, selector: (truck) => truck.status, cell: (truck) => truck.status.replaceAll('_', ' ') },
+    { id: 'route', name: 'Assigned route', sortable: true, selector: (truck) => visibleTickets.find((ticket) => ticket.truckId === truck.id)?.route?.name || '', cell: (truck) => {
+      const activeTicket = activeTickets.find((ticket) => ticket.truckId === truck.id)
+      const latestTicket = visibleTickets.find((ticket) => ticket.truckId === truck.id)
+      const route = activeTicket?.route || (latestTicket?.status === 'CANCELLED' ? null : latestTicket?.route)
+      return <>{route?.name || '—'}{activeTicket && <small>{activeTicket.tripNo}</small>}</>
+    } },
+    { id: 'position', name: 'Current stop', sortable: true, selector: (truck) => truck.currentStreet || '', cell: (truck) => truck.currentStreet || '—' },
+    { id: 'actions', name: 'Action', width: '220px', cell: (truck) => {
+      const activeTicket = activeTickets.find((ticket) => ticket.truckId === truck.id)
+      return <div className="admin-actions admin-fleet-row-actions">
+        <button type="button" className="admin-button admin-button--small" onClick={() => { setManagedTruckId(truck.id); setStatusSelection((current) => ({ ...current, [truck.id]: truck.status })) }}>Manage</button>
+        <button type="button" className="admin-button admin-button--small" onClick={() => openRouteHistory(truck)}>Route history</button>
+        {activeTicket && <button type="button" className="admin-button admin-button--small admin-button--danger" disabled={saving} onClick={() => removeTripRoute(activeTicket)}>Remove from route</button>}
+      </div>
+    }, ignoreRowClick: true },
+  ]
 
   return (
     <section className="admin-stack admin-fleet-management" aria-labelledby="fleet-management-title">
@@ -465,90 +898,8 @@ function FleetManagement() {
             <section className="admin-form admin-form--wide" aria-labelledby="active-routes-title">
               <div className="admin-panel-heading admin-fleet-table-heading">
                 <div><h4 id="active-routes-title">Active routes and manual stop updates</h4><small>All trucks are listed; sort by column or open Manage to update status or position.</small></div>
-                <label>Rows per page
-                  <select value={trucksPerPage} onChange={(event) => {
-                    setTrucksPerPage(Number(event.target.value))
-                    setTruckPage(1)
-                  }}>
-                    {[5, 10, 20].map((size) => <option key={size} value={size}>{size}</option>)}
-                  </select>
-                </label>
               </div>
-              <div className="admin-table-wrap">
-                <table className="admin-table admin-fleet-table">
-                  <thead>
-                    <tr>
-                      {[
-                        ['truckId', 'Truck'],
-                        ['status', 'Status'],
-                        ['route', 'Assigned route'],
-                        ['position', 'Current stop'],
-                      ].map(([field, label]) => (
-                        <th key={field} aria-sort={sortField === field ? (sortDirection === 'asc' ? 'ascending' : 'descending') : 'none'}>
-                          <button type="button" onClick={() => sortTrucksBy(field)}>
-                            {label}{sortField === field ? (sortDirection === 'asc' ? ' ↑' : ' ↓') : ''}
-                          </button>
-                        </th>
-                      ))}
-                      <th>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pageTrucks.map((truck) => {
-                      const activeTicket = activeTickets.find((ticket) => ticket.truckId === truck.id)
-                      const latestTicket = visibleTickets.find((ticket) => ticket.truckId === truck.id)
-                      const route = activeTicket?.route || (latestTicket?.status === 'CANCELLED' ? null : latestTicket?.route)
-                      return (
-                        <tr key={truck.id}>
-                          <td>{truck.truckId}<small>{truck.plateNumber}</small></td>
-                          <td>{truck.status.replaceAll('_', ' ')}</td>
-                          <td>{route?.name || '—'}{activeTicket && <small>{activeTicket.tripNo}{activeTicket.guide?.fullName ? ` · Guide: ${activeTicket.guide.fullName}` : ''}</small>}</td>
-                          <td>{activeTicket?.locationUpdatedAt
-                            ? `GPS · ${new Date(activeTicket.locationUpdatedAt).toLocaleTimeString()}`
-                            : truck.currentStreet || '—'}</td>
-                          <td>
-                            <div className="admin-actions admin-fleet-row-actions">
-                              <button
-                                type="button"
-                                className="admin-button admin-button--small"
-                                onClick={() => {
-                                  setManagedTruckId(truck.id)
-                                  setStatusSelection((current) => ({ ...current, [truck.id]: truck.status }))
-                                }}
-                              >
-                                Manage
-                              </button>
-                              <button
-                                type="button"
-                                className="admin-button admin-button--small"
-                                onClick={() => openRouteHistory(truck)}
-                              >
-                                Route history
-                              </button>
-                              {activeTicket && (
-                                <button
-                                  type="button"
-                                  className="admin-button admin-button--small admin-button--danger"
-                                  disabled={saving}
-                                  onClick={() => removeTripRoute(activeTicket)}
-                                >
-                                  Remove from route
-                                </button>
-                              )}
-                            </div>
-                          </td>
-                        </tr>
-                      )
-                    })}
-                    {!pageTrucks.length && <tr><td colSpan={5}>No trucks have been registered.</td></tr>}
-                  </tbody>
-                </table>
-              </div>
-              <div className="admin-pagination" aria-label="Fleet pages">
-                <button type="button" className="admin-button admin-button--small" disabled={currentPage <= 1} onClick={() => setTruckPage(currentPage - 1)}>Previous</button>
-                <span>Page {currentPage} of {pageCount} · {sortedTrucks.length} trucks</span>
-                <button type="button" className="admin-button admin-button--small" disabled={currentPage >= pageCount} onClick={() => setTruckPage(currentPage + 1)}>Next</button>
-              </div>
+              <AdminDataTable columns={fleetColumns} data={visibleTrucks} emptyTitle="No trucks registered" emptyDetail="Registered trucks will appear here." defaultSortFieldId="truckId" />
             </section>
 
             <section className="admin-form admin-form--wide" aria-labelledby="completed-routes-title">
@@ -626,7 +977,147 @@ function FleetManagement() {
                 <label>Route name<input name="name" value={routeForm.name} onChange={(event) => setRouteForm({ ...routeForm, name: event.target.value })} required minLength="2" maxLength="120" /></label>
                 <label>Description<input name="description" value={routeForm.description} onChange={(event) => setRouteForm({ ...routeForm, description: event.target.value })} maxLength="500" /></label>
                 <label className="admin-checkbox-label"><input name="isActive" type="checkbox" checked={routeForm.isActive} onChange={(event) => setRouteForm({ ...routeForm, isActive: event.target.checked })} /> Active route</label>
-                <fieldset className="admin-fleet-checkpoints">
+                {!selectedRouteId && (
+                  <section className="admin-route-builder" aria-labelledby="route-builder-title">
+                    <div className="admin-route-builder__heading">
+                      <div>
+                        <h5 id="route-builder-title">Build route from mapped streets</h5>
+                        <p>Streets load automatically. Choose an optional starting address, then click a suitable street to cover its full mapped length. The route is connected along mapped roads where possible.</p>
+                      </div>
+                      <button
+                        type="button"
+                        className="admin-button admin-button--quiet"
+                        onClick={() => {
+                          const useStreetMap = !guidedRouteBuilding
+                          setGuidedRouteBuilding(useStreetMap)
+                          if (useStreetMap && selectedRoads.length) {
+                            setCheckpoints(routeCheckpointsFromRoads(selectedRoads, selectedAddress))
+                          }
+                        }}
+                      >
+                        {guidedRouteBuilding ? 'Cancel map builder' : 'Build with mapped streets'}
+                      </button>
+                    </div>
+                    {guidedRouteBuilding && (
+                      <div className="admin-route-builder__content">
+                        <div className="admin-route-builder__map">
+                          <RouteMap
+                            roadSegments={roadNetwork}
+                            selectedRoadSegments={selectedRoads}
+                            suggestedRoadIds={suggestedRoads.map((road) => road.id)}
+                            startPosition={selectedAddress?.position || selectedRoads[0]?.coordinates[0] || null}
+                            startLabel={selectedAddress ? 'Selected starting point' : selectedRoads.length ? 'Route starts here' : 'Starting area'}
+                            endPosition={selectedRoads.length
+                              ? selectedRoads[selectedRoads.length - 1].coordinates.at(-1)
+                              : null}
+                            focusPositions={[selectedAddress?.position].filter(Boolean)}
+                            onRoadSelect={chooseRoad}
+                            onBoundsChange={updateRoadBounds}
+                            mapClassName="route-map--route-builder"
+                          />
+                        </div>
+                        <div className="admin-route-builder__controls">
+                          <RouteAddressControl
+                            id="route-start-address"
+                            label="Optional starting address or landmark"
+                            value={startAddress}
+                            onChange={setStartAddress}
+                            onSearch={searchStartingAddress}
+                            searching={addressSearching}
+                            results={addressResults}
+                            candidateId={addressCandidateId}
+                            onSelect={chooseStartingAddress}
+                            selectedAddress={selectedAddress}
+                            onClear={clearStartingAddress}
+                            error={addressError}
+                            status={addressStatus}
+                            helpText="A selected starting point is kept when mapping a street list. Without one, the first listed street or map selection sets the route start."
+                          />
+                          <details className="admin-route-builder__import">
+                            <summary>Import or paste a street list (optional)</summary>
+                            <div className="admin-route-builder__street-list">
+                              <label htmlFor="route-docx-upload">Import route sheet (.docx)</label>
+                              <input
+                                id="route-docx-upload"
+                                type="file"
+                                accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                                disabled={docxImporting}
+                                onChange={(event) => {
+                                  const file = event.currentTarget.files?.[0]
+                                  event.currentTarget.value = ''
+                                  if (file) importRouteDocument(file)
+                                }}
+                              />
+                              <small>Only the AREA ROUTE column is read. The document is processed on this device; other columns are ignored.</small>
+                              {docxRouteRows.length > 0 && (
+                                <label htmlFor="route-docx-row">Choose a route from the document
+                                  <select
+                                    id="route-docx-row"
+                                    value={selectedDocxRouteId}
+                                    onChange={(event) => chooseDocxRoute(event.target.value)}
+                                  >
+                                    {docxRouteRows.map((route) => (
+                                      <option key={route.id} value={route.id}>{route.label}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                              )}
+                              {docxImporting && <p className="admin-panel-note" role="status">Reading the route sheet on this device…</p>}
+                              {docxImportNotice && <p className="admin-panel-note" role="status">{docxImportNotice}</p>}
+                              <label htmlFor="route-street-list">Ordered streets · separate names with commas or new lines</label>
+                              <textarea
+                                id="route-street-list"
+                                rows="5"
+                                maxLength="20000"
+                                value={streetListText}
+                                onChange={(event) => setStreetListText(event.target.value)}
+                                placeholder={'Example: Road 9, Mascardo Street, Villamor Street'}
+                              />
+                              <small>A selected starting point stays as the route start; otherwise the first street starts it. The last street is always the route end. Each entry covers its full mapped OSM way, with connector roads between entries. Later names can be abbreviated and are matched near the starting point or previous street; any nearby fallback is flagged for review.</small>
+                              <button
+                                type="button"
+                                className="admin-button"
+                                onClick={mapStreetList}
+                                disabled={roadLoading || docxImporting || !streetListText.trim()}
+                              >
+                                Map street list
+                              </button>
+                            </div>
+                          </details>
+                          <p className="admin-route-builder__instructions">
+                            Choose an optional starting address, then click any suitable street on the map. The route covers the full selected OSM road way and follows mapped truck-suitable roads from your last point or address, even when it is not directly connected. Use Reset route to clear your selections.
+                          </p>
+                          <div className="admin-route-builder__legend" aria-label="Map colors">
+                            <span><i className="admin-route-builder__swatch admin-route-builder__swatch--selected" />Selected</span>
+                            <span><i className="admin-route-builder__swatch admin-route-builder__swatch--suggested" />Connected</span>
+                            <span><i className="admin-route-builder__swatch admin-route-builder__swatch--restricted" />Restricted</span>
+                            <span><i className="admin-route-builder__swatch admin-route-builder__swatch--start" />Start</span>
+                            <span><i className="admin-route-builder__swatch admin-route-builder__swatch--end" />End</span>
+                          </div>
+                          <div className="admin-actions">
+                            <button type="button" className="admin-button admin-button--quiet" onClick={loadRoads} disabled={roadLoading || !roadMapReady}>
+                              {roadLoading ? 'Loading mapped streets…' : roadNetwork.length ? 'Reload mapped streets' : 'Load mapped streets'}
+                            </button>
+                            {selectedRoads.length > 0 && (
+                              <button type="button" className="admin-button admin-button--quiet" onClick={resetRouteSelection}>
+                                Reset route
+                              </button>
+                            )}
+                          </div>
+                          {roadError && <p className="admin-message admin-message--error" role="alert">{roadError}</p>}
+                          {roadStatus && <p className="admin-panel-note" role="status">{roadStatus}</p>}
+                          {selectedRoads.length > 0 && (
+                            <p className="admin-panel-note" role="status">
+                              {selectedRoads.length} mapped street section{selectedRoads.length === 1 ? '' : 's'} in this route. Click any suitable street to continue; the map will add a connection where mapped roads allow it.
+                            </p>
+                          )}
+                          {selectedRoads.length >= MAX_ROUTE_ROADS && <p className="admin-panel-note">This route has reached the {MAX_ROUTE_STOPS}-stop limit. Reset the route to start a shorter route.</p>}
+                        </div>
+                      </div>
+                    )}
+                  </section>
+                )}
+                {(selectedRouteId || !guidedRouteBuilding) && <fieldset className="admin-fleet-checkpoints">
                   <legend>Stops in route order</legend>
                   {checkpoints.map((stop, index) => (
                     <div className="admin-fleet-checkpoint" key={index}>
@@ -636,12 +1127,25 @@ function FleetManagement() {
                       {checkpoints.length > 1 && <button type="button" className="admin-button admin-button--small admin-button--danger" onClick={() => setCheckpoints((current) => current.filter((_, stopIndex) => stopIndex !== index))}>Remove stop</button>}
                     </div>
                   ))}
-                  <button type="button" className="admin-button admin-button--small" disabled={checkpoints.length >= 200} onClick={() => setCheckpoints((current) => [...current, { ...EMPTY_CHECKPOINT }])}>Add route stop</button>
+                  <button type="button" className="admin-button admin-button--small" disabled={checkpoints.length >= MAX_ROUTE_STOPS} onClick={() => setCheckpoints((current) => [...current, { ...EMPTY_CHECKPOINT }])}>Add route stop</button>
                   <small>Stops are managed in route order. Coordinates are optional and used only when a public map is available.</small>
-                </fieldset>
+                </fieldset>}
                 <div className="admin-actions">
-                  <button className="admin-button" disabled={saving}>{saving ? 'Saving…' : selectedRouteId ? 'Save route changes' : 'Create route'}</button>
+                  <button className="admin-button" disabled={saving || (!selectedRouteId && guidedRouteBuilding && !selectedRoads.length)}>{saving ? 'Saving…' : selectedRouteId ? 'Save route changes' : 'Create route'}</button>
                   {selectedRouteId && <button type="button" className="admin-button admin-button--quiet" onClick={() => selectRoute('')}>New route</button>}
+                  {selectedRouteId && (
+                    <button
+                      type="button"
+                      className="admin-button admin-button--danger"
+                      disabled={saving}
+                      onClick={() => {
+                        setRouteDeleteError('')
+                        setPendingRouteDelete(routes.find((route) => route.id === selectedRouteId))
+                      }}
+                    >
+                      Delete route
+                    </button>
+                  )}
                 </div>
               </form>
             )}
@@ -794,6 +1298,30 @@ function FleetManagement() {
               <button type="button" className="admin-button admin-button--quiet" disabled={saving} onClick={() => setPendingTripAction(null)}>Keep current route</button>
               <button type="button" className="admin-button admin-button--danger" disabled={saving} onClick={confirmTripAction}>
                 {saving ? 'Applying…' : pendingTripAction.type === 'change' ? 'Confirm route change' : 'Confirm removal'}
+              </button>
+            </div>
+          </div>
+        </ModalDialog>
+      )}
+      {pendingRouteDelete && (
+        <ModalDialog
+          titleId="fleet-route-delete-title"
+          onClose={() => !saving && setPendingRouteDelete(null)}
+          className="app-modal--fleet-management"
+        >
+          <div className="admin-truck-manage-dialog admin-route-confirm-dialog">
+            <div>
+              <p className="admin-truck-manage-dialog__eyebrow">Confirm route deletion</p>
+              <h2 id="fleet-route-delete-title">Delete “{pendingRouteDelete.name}”?</h2>
+              <p>
+                This permanently deletes the route and its checkpoints. Historical trip records remain, but will no longer be linked to this route. Routes assigned to an active trip cannot be deleted.
+              </p>
+              {routeDeleteError && <p className="admin-message admin-message--error" role="alert">{routeDeleteError}</p>}
+            </div>
+            <div className="admin-actions admin-route-confirm-dialog__actions">
+              <button type="button" className="admin-button admin-button--quiet" disabled={saving} onClick={() => setPendingRouteDelete(null)}>Cancel</button>
+              <button type="button" className="admin-button admin-button--danger" disabled={saving} onClick={confirmRouteDelete}>
+                {saving ? 'Deleting…' : 'Delete route'}
               </button>
             </div>
           </div>

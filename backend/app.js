@@ -19,6 +19,9 @@ import requestTrackingRoutes from './src/routes/requestTrackingRoutes.js'
 import publicRoutes from './src/routes/publicRoutes.js'
 import junkshopRoutes from './src/routes/junkshopRoutes.js'
 import communityFeedbackRoutes from './src/routes/communityFeedbackRoutes.js'
+import guideLiveRoutes from './src/routes/guideLiveRoutes.js'
+import { prisma } from './src/database/prisma.js'
+import { guideLiveStore } from './src/database/guideLiveStore.js'
 
 const app = express()
 
@@ -46,9 +49,16 @@ app.use('/api', rateLimit({
   limit: 300,
   standardHeaders: 'draft-8',
   legacyHeaders: false,
+  skip: (req) => req.path === '/guides/active',
 }))
 
-app.get('/health', (req, res) => res.json({ status: 'ok' }))
+app.get('/health', async (req, res) => {
+  await Promise.all([
+    prisma.$queryRaw`SELECT 1`,
+    Promise.resolve(guideLiveStore.healthCheck()),
+  ])
+  res.json({ ok: true, db: 'ok' })
+})
 app.use('/api/auth', authRoutes)
 app.use('/api/public', publicRoutes)
 app.use('/api/requests', requestTrackingRoutes)
@@ -57,6 +67,7 @@ app.use('/api/community-feedback', communityFeedbackRoutes)
 app.use('/api/trucks', truckRoutes)
 app.use('/api/routes', routesRouter)
 app.use('/api/trips', tripsRouter)
+app.use('/api/guides', guideLiveRoutes)
 app.use('/api/pickup-requests', createRequestRouter('pickup-requests'))
 app.use('/api/tree-requests', createRequestRouter('tree-requests'))
 app.use('/api/waterway-requests', createRequestRouter('waterway-requests'))

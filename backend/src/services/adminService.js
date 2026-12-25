@@ -29,7 +29,7 @@ export async function listRoleUsers(req) {
 export async function listPersonnel() {
   return prisma.personnel.findMany({
     orderBy: [{ isActive: 'desc' }, { fullName: 'asc' }],
-    select: { id: true, fullName: true, position: true, isActive: true, createdAt: true },
+    select: { id: true, fullName: true, position: true, isActive: true, createdById: true, createdAt: true },
   })
 }
 

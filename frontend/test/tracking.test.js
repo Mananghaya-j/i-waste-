@@ -1,6 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { estimateArrivals, liveTrackingSnapshot, nearestRouteId } from '../src/utils/tracking.js'
+import {
+  estimateArrivals,
+  liveTrackingSnapshot,
+  nearestRouteCheckpointIndex,
+  nearestRouteId,
+  uniqueRouteStreets,
+} from '../src/utils/tracking.js'
 
 const route = {
   id: 'route-1',
@@ -26,6 +32,33 @@ test('tracking returns no nearest route when location or route coordinates are u
   assert.equal(nearestRouteId([{ id: 'mapped', streets: [{ position: [14.7, 121.11] }] }], null), null)
 })
 
+test('route street list merges duplicate names without changing first-seen order', () => {
+  const streets = [
+    { name: 'A. Bonifacio Street' },
+    { name: 'Rizal St.' },
+    { name: 'A Bonifacio St' },
+    { name: 'Rizal Street' },
+    { name: 'Mabini Road' },
+  ]
+
+  assert.deepEqual(uniqueRouteStreets(streets).map((street) => street.name), [
+    'A. Bonifacio Street',
+    'Rizal St.',
+    'Mabini Road',
+  ])
+})
+
+test('tracking matches a current street only within 50 meters of a mapped route checkpoint', () => {
+  const streets = [
+    { id: 'near', position: [14.6, 121.0] },
+    { id: 'far', position: [14.61, 121.0] },
+  ]
+
+  assert.equal(nearestRouteCheckpointIndex(streets, [14.6001, 121.0]), 0)
+  assert.equal(nearestRouteCheckpointIndex(streets, [14.601, 121.0]), -1)
+  assert.equal(nearestRouteCheckpointIndex([{ id: 'unmapped', position: null }], [14.6, 121.0]), -1)
+})
+
 test('live tracking snapshot derives the current route stop from active trip data', () => {
   const result = liveTrackingSnapshot([{
     status: 'ACTIVE',
@@ -35,15 +68,30 @@ test('live tracking snapshot derives the current route stop from active trip dat
       { id: 'stop-1', sequence: 1, streetName: 'Rizal St.', latitude: '14.6', longitude: '121.0' },
       { id: 'stop-2', sequence: 2, streetName: 'Mabini St.', latitude: null, longitude: null },
     ] },
+    routeId: 'route-1',
     checkpoints: [{ routeCheckpointId: 'stop-1', streetName: 'Rizal St.', completed: true, arrivedAt: '2026-12-13T10:00:00Z' }],
   }], '2026-12-13T10:01:00Z')
 
   assert.equal(result.activeTrucks, 1)
+  assert.equal(result.activeRoute.routeId, 'route-1')
   assert.equal(result.activeRoute.currentStreet, 'Mabini St.')
   assert.equal(result.activeRoute.nextStreet, null)
   assert.equal(result.streetsCompleted, 1)
   assert.equal(result.streetsTotal, 2)
   assert.equal(result.activeRoute.checkpoints[0].state, 'done')
+})
+
+test('live tracking snapshot exposes only the Guide GPS position as the truck location', () => {
+  const trip = {
+    status: 'ACTIVE',
+    tripNo: 'TT-1',
+    truck: { truckId: 'TRUCK-1', plateNumber: 'ABC-123' },
+    route: { checkpoints: [{ id: 'stop-1', sequence: 1, streetName: 'Rizal St.', latitude: '14.6', longitude: '121.0' }] },
+    checkpoints: [],
+  }
+
+  assert.deepEqual(liveTrackingSnapshot([{ ...trip, latitude: '14.7', longitude: '121.1' }]).activeRoute.truckPosition, [14.7, 121.1])
+  assert.equal(liveTrackingSnapshot([{ ...trip, latitude: null, longitude: null }]).activeRoute.truckPosition, null)
 })
 
 test('tracking estimates upcoming stop times from recorded route segment averages', () => {

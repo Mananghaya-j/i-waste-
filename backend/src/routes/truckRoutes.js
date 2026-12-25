@@ -22,6 +22,7 @@ routesRouter.get('/', controller.routes)
 routesRouter.get('/manage', authenticate, authorize('ADMIN', 'SUPER_ADMIN'), controller.manageRoutes)
 routesRouter.post('/', authenticate, authorize('ADMIN', 'SUPER_ADMIN'), validate({ body: routeSchema }), controller.saveRoute)
 routesRouter.put('/:id', authenticate, authorize('ADMIN', 'SUPER_ADMIN'), validate({ params: idParams, body: routeSchema }), controller.saveRoute)
+routesRouter.delete('/:id', authenticate, authorize('ADMIN', 'SUPER_ADMIN'), validate({ params: idParams }), controller.deleteRoute)
 
 const tripsRouter = Router()
 tripsRouter.get('/events', controller.streamPublicTracking)

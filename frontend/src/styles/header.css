@@ -1,0 +1,67 @@
+/* Default (top of page): white bar. "header.site-header" outranks older rules. */
+header.site-header { border-bottom: 1px solid rgba(15, 107, 62, .16); background: #fff; }
+header.site-header.site-header--scrolled { border-bottom: 1px solid rgba(255, 255, 255, .16); background: #0f6b3e; box-shadow: 0 6px 18px rgba(14, 63, 34, .2); }
+
+header.site-header .auth-nav-chevron {
+  width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2;
+}
+
+header.site-header .notification-button { position: relative; border: 0; background: transparent; color: #0f6b3e; }
+header.site-header .notification-button i {
+  position: absolute; top: 4px; right: 4px; width: 9px; height: 9px;
+  border-radius: 50%; background: #e4571e;
+}
+header.site-header.site-header--scrolled .notification-button { color: #fff; }
+header.site-header.site-header--scrolled .notification-button i { background: #ffc63a; }
+
+@media (min-width: 821px) {
+  header.site-header { box-sizing: border-box; height: 80px; padding-block: 0; padding-inline: 32px; }
+  header.site-header .brand-image { width: auto; height: 60px; max-width: 200px; object-fit: contain; }
+
+  header.site-header .main-nav { gap: 8px; }
+  header.site-header .main-nav .nav-link {
+    position: relative; display: inline-flex; align-items: center;
+    min-height: 44px; padding: 0 18px; border: 0; border-radius: 999px;
+    color: #24402f; background: transparent; font-size: .9375rem; font-weight: 500;
+  }
+  header.site-header .main-nav .nav-link::after { content: none; }
+  header.site-header .main-nav .nav-link:hover { color: #0f6b3e; background: #e8f4eb; }
+  header.site-header .main-nav .nav-link.nav-link--active { color: #fff; background: #0f6b3e; }
+
+
+  header.site-header .site-header-actions { gap: 18px; }
+  header.site-header .site-admin-view-switch {
+    min-height: 42px; padding: 0 18px; border: 1.5px solid #0f6b3e;
+    color: #0f6b3e; background: transparent; font-size: .875rem;
+  }
+
+  header.site-header .auth-nav { padding-left: 16px; border-left: 1px solid #d5e7d9; }
+  header.site-header .auth-nav-profile {
+    min-height: 44px; gap: 10px; padding: 0; border: 0;
+    color: #12281b; background: transparent; font-size: .9375rem;
+  }
+  header.site-header .auth-nav-avatar { width: 40px; height: 40px; background: #0f6b3e; font-size: .875rem; }
+
+
+  /* Scrolled: same shapes as the white bar, colors inverted */
+  header.site-header.site-header--scrolled .main-nav .nav-link { color: #fff; background: transparent; }
+  header.site-header.site-header--scrolled .main-nav .nav-link:hover { color: #fff; background: rgba(255, 255, 255, .12); }
+  header.site-header.site-header--scrolled .main-nav .nav-link.nav-link--active { color: #0f6b3e; background: #fff; }
+  header.site-header.site-header--scrolled .site-admin-view-switch { border-color: #fff; color: #fff; background: transparent; }
+  header.site-header.site-header--scrolled .auth-nav { border-left-color: rgba(255, 255, 255, .3); }
+  header.site-header.site-header--scrolled .auth-nav-profile,
+  header.site-header.site-header--scrolled .auth-nav-profile:hover { color: #fff; background: transparent; }
+  header.site-header.site-header--scrolled .auth-nav-avatar { color: #0f6b3e; background: #fff; }
+}
+
+/* Tighter spacing so six links still fit on smaller laptops */
+@media (min-width: 821px) and (max-width: 1180px) {
+  header.site-header { padding-inline: 16px; }
+  header.site-header .brand-image { max-width: 130px; }
+  header.site-header .main-nav { gap: 0; }
+  header.site-header .main-nav .nav-link { padding: 0 9px; font-size: .8125rem; }
+  header.site-header .site-header-actions { gap: 8px; }
+  header.site-header .auth-nav { padding-left: 8px; }
+  header.site-header .auth-nav-profile > span:nth-child(2),
+  header.site-header .auth-nav-chevron { display: none; }
+}

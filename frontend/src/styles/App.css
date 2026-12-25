@@ -619,6 +619,10 @@
   font: inherit;
 }
 
+.leaflet-tile-pane {
+  filter: grayscale(.45) saturate(.72) brightness(1.06) contrast(1.02);
+}
+
 .leaflet-control-zoom {
   overflow: hidden;
   border: 1px solid #bed8b7 !important;
@@ -638,6 +642,18 @@
   color: #f5fff5;
   background: #075632;
   box-shadow: 0 3px 12px rgba(0, 0, 0, .2);
+}
+
+.leaflet-tooltip.route-map-street-tooltip {
+  width: max-content;
+  min-width: min(8rem, calc(100vw - 32px));
+  max-width: min(220px, calc(100vw - 32px));
+  box-sizing: border-box;
+  padding: 6px 8px;
+  overflow-wrap: break-word;
+  font-size: 0.75rem;
+  line-height: 1.3;
+  white-space: normal;
 }
 
 .leaflet-tooltip-top::before { border-top-color: #075632; }
@@ -693,6 +709,64 @@
   z-index: 1;
   outline: 3px solid #1f9d63;
   outline-offset: -3px;
+}
+
+.map-reset-control {
+  overflow: hidden;
+  border: 1px solid #bed8b7 !important;
+  border-radius: 8px;
+  box-shadow: 0 2px 7px rgba(24, 76, 39, .16) !important;
+}
+
+.map-reset-control__button {
+  min-height: 36px;
+  padding: 0 0.75em;
+  border: 0;
+  color: #155d36;
+  background: #f5faf2;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.map-reset-control__button:hover {
+  background: #e2f1e4;
+}
+
+.map-reset-control__button:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 3px solid #1f9d63;
+  outline-offset: -3px;
+}
+
+.route-map-road--selectable {
+  cursor: pointer;
+}
+
+.route-map-truck-marker {
+  display: grid;
+  place-items: center;
+  border: 3px solid #ffffff;
+  border-radius: 50%;
+  color: #ffffff;
+  background: #075d35;
+  box-shadow: 0 2px 8px rgba(14, 40, 24, .4);
+}
+
+.route-map-truck-marker svg {
+  width: 22px;
+  height: 22px;
+}
+
+.route-map-truck-marker--1 { background: #174e8c; }
+.route-map-truck-marker--2 { background: #9a5510; }
+.route-map-truck-marker--3 { background: #65408f; }
+.route-map-truck-marker--4 { background: #9c3042; }
+
+.route-map--route-builder {
+  min-height: 340px;
 }
 
 .map-legend {
@@ -1899,6 +1973,45 @@
 .service-module-tab--active { border-color: #38884a; color: #fff; background: #12663a; box-shadow: 0 5px 15px rgba(24, 91, 47, .16); }
 
 .service-page-content { min-width: 0; }
+.service-intro-title-row { display: flex; align-items: center; justify-content: space-between; gap: 18px; }
+.service-intro-title-row h1 { min-width: 0; }
+.service-back-link { display: inline-flex; flex: none; align-items: center; gap: 8px; padding: 9px 12px; border: 1px solid #dce8e0; border-radius: 10px; color: #0f5a3c; background: transparent; font-size: 0.75rem; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.service-back-link:hover { background: #eff5f1; }
+.service-back-link:focus-visible { outline: 3px solid #1f9d63; outline-offset: 2px; }
+.service-main--form .service-intro { margin-bottom: 24px; }
+.special-waste-picker { display: grid; gap: 9px; }
+.special-waste-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.special-waste-option { display: flex; align-items: center; gap: 8px; min-height: 42px; padding: 8px 10px; border: 1px solid #d5e6ce; border-radius: 10px; color: #365b3d; background: #fff; font-size: 0.625rem; cursor: pointer; }
+.special-waste-option--selected { border-color: #38884a; background: #edf7e9; }
+.special-waste-option input { accent-color: #218048; }
+.special-waste-others-row { display: flex; align-items: flex-start; gap: 12px; }
+.special-waste-other-field { flex: 1; }
+.material-volume-control { display: flex; align-items: end; gap: 8px; }
+.material-volume-control > .service-field { flex: 1; }
+.material-add-button, .material-remove-button { min-height: 38px; padding: 0 12px; border: 1px solid #b8d6ae; border-radius: 9px; color: #17633c; background: #f2f8ef; font-size: 0.6875rem; font-weight: 600; cursor: pointer; }
+.material-add-button:disabled { opacity: .5; cursor: not-allowed; }
+.material-remove-button { flex: none; padding: 0 10px; }
+.service-inline-note { padding: 10px 12px; border-left: 3px solid #70aa63; border-radius: 5px; color: #47674b; background: #f2f8ef; font-size: 0.6875rem; line-height: 1.5; }
+.service-inline-note strong { color: #185e38; }
+.recyclables-estimate { display: flex; align-items: center; gap: 12px; padding: 12px; border: 1px solid #d5e6ce; border-radius: 12px; background: #f5faf2; }
+.recyclables-estimate > div { flex: 1; }
+.recyclables-estimate p { margin: 4px 0; }
+.recyclables-estimate > small { max-width: 220px; color: #748c77; }
+.estimate-leaf { color: #217b43; font-size: 1.25rem; }
+.service-acknowledgement { display: flex; align-items: flex-start; gap: 9px; padding: 11px; border: 1px solid #d5e6ce; border-radius: 10px; color: #46664b; background: #f5faf2; font-size: 0.6875rem; line-height: 1.5; }
+.service-acknowledgement input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: #218048; }
+.waterway-checklist { min-width: 0; margin: 0; padding: 0; border: 0; }
+.waterway-checklist legend { margin-bottom: 5px; color: #3e6045; font-size: 0.625rem; font-weight: 600; }
+.waterway-checklist legend i { color: #9a604c; font-size: 0.5rem; font-style: normal; font-weight: 500; }
+.waterway-checklist > small { display: block; margin-bottom: 8px; color: #748c77; font-size: 0.5625rem; }
+.waterway-service-option { min-height: 50px; align-items: center; }
+.waterway-service-option input { width: 18px; height: 18px; margin: 0; }
+.waterway-service-option > span { flex: 1; }
+@media (max-width: 600px) {
+  .service-intro-title-row { align-items: flex-start; flex-direction: column; gap: 10px; }
+  .special-waste-options { grid-template-columns: 1fr; }
+  .special-waste-others-row, .recyclables-estimate { flex-direction: column; align-items: stretch; }
+}
 .service-form-card,
 .service-success { padding: 1.375em; border: 1px solid #d5e6ce; border-radius: 16px; background: rgba(255, 255, 255, .94); box-shadow: 0 7px 22px rgba(39, 93, 45, .08); }
 .service-form { display: grid; gap: 19px; }
@@ -1953,6 +2066,9 @@
 .service-choice-card strong { color: #294d33; font-size: 0.625rem; }
 .service-choice-card small { color: #788b7a; font-size: 0.5rem; line-height: 1.4; }
 .service-choice-card--selected { border-color: #5a9c53; background: #f0f8ed; box-shadow: inset 0 0 0 1px rgba(90, 156, 83, .12); }
+.waterway-checklist .waterway-service-option input[type="checkbox"] { flex: 0 0 18px; width: 18px; min-width: 18px; height: 18px; min-height: 18px; margin: 0; padding: 0; border: 0; border-radius: 3px; background: transparent; accent-color: #218048; }
+.waterway-service-option { justify-content: flex-start; align-items: center; text-align: left; }
+.waterway-service-option > span { display: block; flex: 1; min-width: 0; overflow-wrap: anywhere; text-align: left; }
 .service-dependent-fields { margin-top: 12px; }
 
 .service-form-error { padding: 0.625em 0.75em; border: 1px solid #e5b6a8; border-radius: 9px; color: #903e30; background: #fff4f0; font-size: 0.625rem; }

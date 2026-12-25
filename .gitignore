@@ -41,6 +41,8 @@ uploads/
 public/uploads/
 storage/uploads/
 *.sqlite
+*.sqlite-wal
+*.sqlite-shm
 *.sqlite3
 *.db
 *.pem

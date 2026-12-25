@@ -5,6 +5,7 @@ import SiteNavbar from '../components/SiteNavbar.jsx'
 import { getActiveTrips, getCommunityContent, getDashboardData, joinCommunityEvent } from '../services/api.js'
 import { watchTrackingUpdates } from '../services/authApi.js'
 import { useAuth } from '../hooks/useAuth.js'
+import { useGuideLiveLocations } from '../hooks/useGuideLiveLocations.js'
 import { liveTrackingSnapshot } from '../utils/tracking.js'
 import AppStartupLoader from '../components/AppStartupLoader.jsx'
 
@@ -12,7 +13,7 @@ import AppStartupLoader from '../components/AppStartupLoader.jsx'
 const QUICK_ACTIONS = [
   { icon: 'truck', label: 'Special pickup', description: 'Request waste or oil collection', to: '/pickup', featured: true },
   { icon: 'alert', label: 'Report missed collection', description: 'Tell us if your street was skipped', to: '/reports' },
-  { icon: 'leaf', label: 'Tree & waterway', description: 'Request land or canal service', to: '/tree-waterways' },
+  { icon: 'leaf', label: 'Tree & waterway', description: 'Request land or canal service', to: '/services' },
   { icon: 'recycle', label: 'Sell recyclables', description: 'Arrange a recyclable pickup', to: '/recyclables' },
 ]
 
@@ -197,6 +198,7 @@ const HOME_STYLES = `
 /* ---------- Status pills (live tracker) ---------- */
 .map-panel > .panel-heading { min-height: 56px; }
 .v2-legend { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 0.875em 0.75em 1em; list-style: none; }
+.v2-map-hint { margin: 0; padding: 0 0.875em 0.875em; font-size: 0.8125rem; color: var(--v2-muted); }
 .v2-pill {
   display: inline-flex;
   align-items: center;
@@ -591,6 +593,23 @@ export default function Home() {
     : '…'
 
   const activeRoute = liveTracking ? liveTracking.activeRoute : dashboard?.activeRoute
+  const { locations: liveGuideLocations, error: liveGuideError } = useGuideLiveLocations(Boolean(activeRoute?.routeId))
+  const liveRouteTrucks = liveGuideLocations
+    .filter((location) => location.route_id === activeRoute?.routeId)
+    .map((location) => ({
+      position: [location.lat, location.lng],
+      title: 'Collection truck',
+      subtitle: 'Guide GPS · Live',
+    }))
+  const mapTrucks = liveRouteTrucks.length
+    ? liveRouteTrucks
+    : activeRoute?.truckPosition
+      ? [{
+        position: activeRoute.truckPosition,
+        title: `Truck ${activeRoute.truckId}`,
+        subtitle: activeRoute.currentStreet ? `Guide GPS · ${activeRoute.currentStreet}` : 'Guide GPS',
+      }]
+      : []
   const streetsTotal = liveTracking?.streetsTotal ?? dashboard?.streetsTotal ?? 0
   const streetsDone = liveTracking?.streetsCompleted ?? dashboard?.streetsCompleted ?? 0
   const activeTruckCount = liveTracking?.activeTrucks ?? dashboard?.activeTrucks
@@ -626,12 +645,16 @@ export default function Home() {
                 <h2>Live collection tracker</h2>
                 <span className="v2-pill v2-pill--live"><i aria-hidden="true" />Live · updated {updatedTime}</span>
               </div>
-              <div className="map-window"><RouteMap stops={activeRoute?.checkpoints || []} truck={null} /></div>
-              <ul className="v2-legend" aria-label="Route status key">
-                <li className="v2-pill v2-pill--active"><i aria-hidden="true" />Completed stop</li>
-                <li className="v2-pill"><i aria-hidden="true" />Current stop</li>
-                <li className="v2-pill v2-pill--delayed"><i aria-hidden="true" />Upcoming stop</li>
-              </ul>
+              <div className="map-window"><RouteMap stops={activeRoute?.checkpoints || []} trucks={mapTrucks} showStopMarkers={false} /></div>
+              <p className="v2-map-hint">
+                {mapTrucks.length
+                  ? 'The truck icon shows the Guide’s latest GPS position.'
+                  : activeRoute
+                    ? liveGuideError
+                      ? 'Live Guide GPS is temporarily unavailable.'
+                      : 'Route shown as a line. A truck icon appears when the assigned Guide shares GPS.'
+                    : 'No active collection route is currently available.'}
+              </p>
             </article>
 
             <article className="v2-route" aria-label={activeRoute ? `Trip ${activeRoute.tripNo} status` : 'Current collection route status'}>
