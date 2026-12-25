@@ -65,6 +65,7 @@ function FleetManagement() {
   const [routes, setRoutes] = useState([])
   const [tickets, setTickets] = useState([])
   const [admins, setAdmins] = useState([])
+  const [guides, setGuides] = useState([])
   const [activeTab, setActiveTab] = useState('assign')
   const [configurationTab, setConfigurationTab] = useState('trucks')
   const [positionSelection, setPositionSelection] = useState({})
@@ -87,6 +88,9 @@ function FleetManagement() {
   const [checkpoints, setCheckpoints] = useState([{ ...EMPTY_CHECKPOINT }])
   const [tripTruckId, setTripTruckId] = useState('')
   const [tripRouteId, setTripRouteId] = useState('')
+  const [tripGuideId, setTripGuideId] = useState('')
+  const [tripEstimatedArrival, setTripEstimatedArrival] = useState('')
+  const [pendingDispatch, setPendingDispatch] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -96,15 +100,16 @@ function FleetManagement() {
     setLoading(true)
     setError('')
     try {
-      const [allTrucks, routeResult, userResult, allTickets] = await Promise.all([
+      const [allTrucks, routeResult, allUsers, allTickets] = await Promise.all([
         fetchAllPages('/trucks/manage', 'truck'),
         authenticatedRequest('/routes/manage'),
-        authenticatedRequest('/users/roles?limit=100'),
+        fetchAllPages('/users/roles', 'user'),
         fetchAllPages('/trips', 'trip'),
       ])
       setTrucks(allTrucks)
       setRoutes(listData(routeResult, 'route'))
-      setAdmins(listData(userResult, 'user').filter((user) => user.role === 'ADMIN' && user.status === 'ACTIVE'))
+      setAdmins(allUsers.filter((user) => user.role === 'ADMIN' && user.status === 'ACTIVE'))
+      setGuides(allUsers.filter((user) => user.role === 'GUIDE' && user.status === 'ACTIVE'))
       setTickets(allTickets)
     } catch (requestError) {
       setError(requestError.message || 'Fleet configuration could not be loaded.')
@@ -211,15 +216,37 @@ function FleetManagement() {
 
   async function startTrip(event) {
     event.preventDefault()
+    if (!tripGuideId && !tripEstimatedArrival) {
+      setError('Choose a Guide or enter an estimated arrival time before dispatch.')
+      return
+    }
+    if (tripEstimatedArrival && new Date(tripEstimatedArrival).getTime() <= Date.now()) {
+      setError('Estimated arrival must be in the future.')
+      return
+    }
+    setError('')
+    setNotice('')
+    setPendingDispatch(true)
+  }
+
+  async function confirmDispatch() {
     setSaving(true)
     setError('')
     setNotice('')
     try {
       const result = await authenticatedRequest('/trips', {
         method: 'POST',
-        body: { truckId: tripTruckId, routeId: tripRouteId },
+        body: {
+          truckId: tripTruckId,
+          routeId: tripRouteId,
+          ...(tripGuideId ? { guideId: tripGuideId } : {}),
+          ...(tripEstimatedArrival ? { estimatedArrivalAt: new Date(tripEstimatedArrival).toISOString() } : {}),
+        },
       })
       setNotice(`Route "${result.data.route?.name || 'route'}" assigned to truck ${result.data.truck.truckId}.`)
+      setPendingDispatch(false)
+      setTripGuideId('')
+      setTripEstimatedArrival('')
       await refresh()
     } catch (requestError) {
       setError(requestError.message || 'The route could not be assigned to this truck.')
@@ -361,6 +388,9 @@ function FleetManagement() {
   const managedStopId = managedTicket
     ? positionSelection[managedTicket.id] || managedLastCheckpoint?.routeCheckpointId || managedStops[0]?.id || ''
     : ''
+  const selectedDispatchTruck = visibleTrucks.find((truck) => truck.id === tripTruckId)
+  const selectedDispatchRoute = routes.find((route) => route.id === tripRouteId)
+  const selectedDispatchGuide = guides.find((guide) => guide.id === tripGuideId)
 
   function sortTrucksBy(field) {
     setSortDirection((current) => sortField === field && current === 'asc' ? 'desc' : 'asc')
@@ -405,8 +435,31 @@ function FleetManagement() {
                   </select>
                 </label>
               </div>
+              <div className="admin-junkshop-grid">
+                <label>Guide assigned to this truck (optional)
+                  <select value={tripGuideId} onChange={(event) => setTripGuideId(event.target.value)}>
+                    <option value="">No Guide · use estimated arrival</option>
+                    {guides.map((guide) => <option key={guide.id} value={guide.id}>{guide.fullName}</option>)}
+                  </select>
+                </label>
+                <label>Estimated route arrival{tripGuideId ? ' (optional)' : ''}
+                  <input
+                    type="datetime-local"
+                    value={tripEstimatedArrival}
+                    onChange={(event) => setTripEstimatedArrival(event.target.value)}
+                    required={!tripGuideId}
+                  />
+                </label>
+              </div>
+              <p className="admin-panel-note">
+                {tripGuideId
+                  ? 'The Guide’s phone can share GPS only after this dispatch is confirmed and the Guide starts tracking.'
+                  : 'No Guide is assigned. Enter an estimated arrival time to show residents the planned schedule.'}
+              </p>
               <p className="admin-panel-note">Unloading trucks must be marked idle before they can be assigned another route.</p>
-              <button className="admin-button" disabled={saving || !tripTruckId || !tripRouteId}>{saving ? 'Assigning…' : 'Assign route and start trip'}</button>
+              <button className="admin-button" disabled={saving || !tripTruckId || !tripRouteId || (!tripGuideId && !tripEstimatedArrival)}>
+                Review and confirm dispatch
+              </button>
             </form>
 
             <section className="admin-form admin-form--wide" aria-labelledby="active-routes-title">
@@ -449,8 +502,10 @@ function FleetManagement() {
                         <tr key={truck.id}>
                           <td>{truck.truckId}<small>{truck.plateNumber}</small></td>
                           <td>{truck.status.replaceAll('_', ' ')}</td>
-                          <td>{route?.name || '—'}{activeTicket && <small>{activeTicket.tripNo}</small>}</td>
-                          <td>{truck.currentStreet || '—'}</td>
+                          <td>{route?.name || '—'}{activeTicket && <small>{activeTicket.tripNo}{activeTicket.guide?.fullName ? ` · Guide: ${activeTicket.guide.fullName}` : ''}</small>}</td>
+                          <td>{activeTicket?.locationUpdatedAt
+                            ? `GPS · ${new Date(activeTicket.locationUpdatedAt).toLocaleTimeString()}`
+                            : truck.currentStreet || '—'}</td>
                           <td>
                             <div className="admin-actions admin-fleet-row-actions">
                               <button
@@ -679,6 +734,41 @@ function FleetManagement() {
                 <small>Changing routes starts a fresh trip. Removing a truck sets it to Idle; both actions preserve the old trip as cancelled.</small>
               </div>
             )}
+          </div>
+        </ModalDialog>
+      )}
+      {pendingDispatch && selectedDispatchTruck && selectedDispatchRoute && (
+        <ModalDialog
+          titleId="fleet-dispatch-confirm-title"
+          onClose={() => !saving && setPendingDispatch(false)}
+          className="app-modal--fleet-management"
+        >
+          <div className="admin-truck-manage-dialog admin-route-confirm-dialog">
+            <div>
+              <p className="admin-truck-manage-dialog__eyebrow">Admin dispatch confirmation</p>
+              <h2 id="fleet-dispatch-confirm-title">Confirm truck and route</h2>
+              <dl className="admin-request-summary">
+                <div><dt>Truck</dt><dd>{selectedDispatchTruck.truckId} · {selectedDispatchTruck.plateNumber}</dd></div>
+                <div><dt>Vehicle</dt><dd>{selectedDispatchTruck.vehicleType}</dd></div>
+                <div><dt>Driver and crew</dt><dd>{[selectedDispatchTruck.driverName, selectedDispatchTruck.crew].filter(Boolean).join(' · ') || 'Not recorded'}</dd></div>
+                <div><dt>Route</dt><dd>{selectedDispatchRoute.name}{selectedDispatchRoute.description ? ` · ${selectedDispatchRoute.description}` : ''}</dd></div>
+                <div><dt>Stops</dt><dd>{selectedDispatchRoute.checkpoints?.length
+                  ? selectedDispatchRoute.checkpoints.map((stop) => stop.streetName).join(' → ')
+                  : 'No route stops configured'}</dd></div>
+                <div><dt>Guide</dt><dd>{selectedDispatchGuide?.fullName || 'Not assigned'}</dd></div>
+                <div><dt>Estimated arrival</dt><dd>{tripEstimatedArrival
+                  ? new Date(tripEstimatedArrival).toLocaleString()
+                  : 'Live GPS tracking when the Guide starts it'}</dd></div>
+              </dl>
+              {error && <p className="admin-message admin-message--error" role="alert">{error}</p>}
+              <p>Confirming starts the trip. The Guide’s phone cannot send locations before this active trip exists.</p>
+            </div>
+            <div className="admin-actions admin-route-confirm-dialog__actions">
+              <button type="button" className="admin-button admin-button--quiet" disabled={saving} onClick={() => setPendingDispatch(false)}>Back to dispatch form</button>
+              <button type="button" className="admin-button" disabled={saving} onClick={confirmDispatch}>
+                {saving ? 'Starting route…' : 'Confirm and start route'}
+              </button>
+            </div>
           </div>
         </ModalDialog>
       )}

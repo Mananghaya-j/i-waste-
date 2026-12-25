@@ -124,6 +124,7 @@ export default function RouteMap({
     ...mappedStops.map((stop) => stop.position),
     ...mappedReports.map((report) => report.position),
     ...(mappedUserLocation ? [mappedUserLocation] : []),
+    ...trucks.flatMap((routeTruck) => Array.isArray(routeTruck.position) ? [routeTruck.position] : []),
   ]
   const routeTrucks = trucks.length ? trucks : truck ? [truck] : []
 

@@ -18,6 +18,7 @@ import announcementRoutes from './src/routes/announcementRoutes.js'
 import requestTrackingRoutes from './src/routes/requestTrackingRoutes.js'
 import publicRoutes from './src/routes/publicRoutes.js'
 import junkshopRoutes from './src/routes/junkshopRoutes.js'
+import communityFeedbackRoutes from './src/routes/communityFeedbackRoutes.js'
 
 const app = express()
 
@@ -52,6 +53,7 @@ app.use('/api/auth', authRoutes)
 app.use('/api/public', publicRoutes)
 app.use('/api/requests', requestTrackingRoutes)
 app.use('/api/announcements', announcementRoutes)
+app.use('/api/community-feedback', communityFeedbackRoutes)
 app.use('/api/trucks', truckRoutes)
 app.use('/api/routes', routesRouter)
 app.use('/api/trips', tripsRouter)

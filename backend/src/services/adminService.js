@@ -77,12 +77,23 @@ export async function listInvestigators() {
 
 export async function updateUserRole(id, role, req) {
   if (id === req.user.id) throw new AppError(409, 'You cannot change your own role.', 'SELF_ROLE_CHANGE')
-  if (!['RESIDENT', 'ADMIN'].includes(role)) throw new AppError(400, 'Choose Resident or Admin.', 'INVALID_ROLE')
+  if (!['RESIDENT', 'ADMIN', 'GUIDE'].includes(role)) {
+    throw new AppError(400, 'Choose Resident, Admin, or Guide.', 'INVALID_ROLE')
+  }
 
   return prisma.$transaction(async (tx) => {
     const current = await tx.user.findUnique({ where: { id }, select: { id: true, role: true } })
     if (!current) throw notFound('User account not found.')
     if (current.role === 'SUPER_ADMIN') throw new AppError(409, 'Super-admin roles cannot be changed here.', 'PROTECTED_ROLE')
+    if (current.role === 'GUIDE' && role !== 'GUIDE') {
+      const activeTrip = await tx.tripTicket.findFirst({
+        where: { guideId: id, status: 'ACTIVE' },
+        select: { id: true },
+      })
+      if (activeTrip) {
+        throw new AppError(409, 'Remove this Guide from the active route before changing their role.', 'GUIDE_HAS_ACTIVE_TRIP')
+      }
+    }
 
     const user = await tx.user.update({
       where: { id },

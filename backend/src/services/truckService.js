@@ -62,6 +62,31 @@ export async function updateTruck(id, input, req) {
   if (!current) throw notFound()
   const result = await prisma.$transaction(async (tx) => {
     const record = await tx.truck.update({ where: { id }, data: input, include: { admin: { select: { id: true, fullName: true } } } })
+    if (input.status && input.status !== 'ACTIVE') {
+      const activeTrips = await tx.tripTicket.findMany({
+        where: { truckId: id, status: 'ACTIVE' },
+        select: { id: true, tripNo: true, routeId: true },
+      })
+      const stoppedAt = new Date()
+      for (const trip of activeTrips) {
+        await tx.tripTicket.update({
+          where: { id: trip.id },
+          data: {
+            status: 'CANCELLED',
+            completedAt: stoppedAt,
+            latitude: null,
+            longitude: null,
+            locationUpdatedAt: null,
+          },
+        })
+        await writeAudit(tx, req, {
+          action: 'TRIP_CANCELLED',
+          entityType: 'TripTicket',
+          entityId: trip.id,
+          metadata: { tripNo: trip.tripNo, routeId: trip.routeId, reason: 'TRUCK_STATUS_CHANGED' },
+        })
+      }
+    }
     await writeAudit(tx, req, {
       action: input.status ? 'TRUCK_STATUS_UPDATED' : 'TRUCK_UPDATED',
       entityType: 'Truck',
@@ -143,6 +168,10 @@ export async function saveRoute(input, req, id) {
 
 export async function createTrip(input, req) {
   const trip = await prisma.$transaction(async (tx) => {
+    if (!input.routeId) throw new AppError(400, 'Choose an active route before dispatch.', 'TRIP_ROUTE_REQUIRED')
+    if (input.estimatedArrivalAt && new Date(input.estimatedArrivalAt) <= new Date()) {
+      throw new AppError(400, 'Estimated arrival must be in the future.', 'INVALID_TRIP_ETA')
+    }
     const truck = await tx.truck.findUnique({ where: { id: input.truckId } })
     if (!truck) throw notFound('Truck not found.')
     if (['MAINTENANCE', 'UNLOADING_LANDFILL'].includes(truck.status)) {
@@ -152,18 +181,38 @@ export async function createTrip(input, req) {
     }
     const activeTrip = await tx.tripTicket.findFirst({ where: { truckId: truck.id, status: 'ACTIVE' } })
     if (activeTrip) throw new AppError(409, 'Truck already has an active trip ticket.', 'ACTIVE_TRIP_EXISTS')
-    if (input.routeId) {
-      const route = await tx.route.findUnique({ where: { id: input.routeId }, select: { id: true, isActive: true } })
-      if (!route) throw notFound('Route not found.')
-      if (!route.isActive) throw new AppError(409, 'Inactive routes cannot be assigned to new trips.', 'ROUTE_INACTIVE')
+    let guide = null
+    if (input.guideId) {
+      guide = await tx.user.findFirst({
+        where: { id: input.guideId, role: 'GUIDE', status: 'ACTIVE' },
+        select: { id: true },
+      })
+      if (!guide) throw new AppError(400, 'Choose an active Guide account.', 'INVALID_GUIDE')
+      if (!input.routeId) throw new AppError(400, 'A route is required when assigning a Guide.', 'TRIP_ROUTE_REQUIRED')
+      const activeGuideTrip = await tx.tripTicket.findFirst({
+        where: { guideId: guide.id, status: 'ACTIVE' },
+        select: { id: true },
+      })
+      if (activeGuideTrip) throw new AppError(409, 'This Guide is already assigned to an active route.', 'GUIDE_ALREADY_ASSIGNED')
+    } else if (!input.estimatedArrivalAt) {
+      throw new AppError(400, 'Add an estimated arrival time when no Guide is assigned.', 'TRIP_ETA_REQUIRED')
     }
+    const route = await tx.route.findUnique({ where: { id: input.routeId }, select: { id: true, isActive: true } })
+    if (!route) throw notFound('Route not found.')
+    if (!route.isActive) throw new AppError(409, 'Inactive routes cannot be assigned to new trips.', 'ROUTE_INACTIVE')
 
     const trip = await tx.tripTicket.create({
       data: {
         tripNo: `TT-${randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase()}`,
         truckId: truck.id, routeId: input.routeId, createdById: req.user.id,
+        guideId: guide?.id || null,
+        estimatedArrivalAt: input.estimatedArrivalAt ? new Date(input.estimatedArrivalAt) : null,
       },
-      include: { truck: true, route: { include: { checkpoints: { orderBy: { sequence: 'asc' } } } } },
+      include: {
+        truck: true,
+        guide: { select: { id: true, fullName: true } },
+        route: { include: { checkpoints: { orderBy: { sequence: 'asc' } } } },
+      },
     })
     await tx.truck.update({ where: { id: truck.id }, data: { status: 'ACTIVE', currentStreet: null } })
     await writeAudit(tx, req, { action: 'TRIP_TICKET_CREATED', entityType: 'TripTicket', entityId: trip.id, metadata: { tripNo: trip.tripNo } })
@@ -171,6 +220,40 @@ export async function createTrip(input, req) {
   }, { isolationLevel: 'Serializable' })
   publishTrackingUpdate()
   return trip
+}
+
+export async function getGuideActiveTrip(req) {
+  return prisma.tripTicket.findFirst({
+    where: { guideId: req.user.id, status: 'ACTIVE' },
+    include: {
+      truck: {
+        select: {
+          id: true, truckId: true, plateNumber: true, vehicleType: true,
+          driverName: true, crew: true, status: true, currentStreet: true,
+        },
+      },
+      route: {
+        select: {
+          id: true, name: true, description: true,
+          checkpoints: { orderBy: { sequence: 'asc' } },
+        },
+      },
+      checkpoints: { orderBy: { arrivedAt: 'asc' } },
+    },
+  })
+}
+
+export async function updateGuideTripPosition(tripId, input, req) {
+  const updatedAt = new Date()
+  const result = await prisma.tripTicket.updateMany({
+    where: { id: tripId, guideId: req.user.id, status: 'ACTIVE' },
+    data: { latitude: input.latitude, longitude: input.longitude, locationUpdatedAt: updatedAt },
+  })
+  if (!result.count) {
+    throw notFound('This Guide has no active route for this trip. Tracking has stopped.')
+  }
+  publishTrackingUpdate()
+  return { tripId, latitude: input.latitude, longitude: input.longitude, locationUpdatedAt: updatedAt }
 }
 
 export async function addCheckpoint(tripId, input, req) {
@@ -330,7 +413,13 @@ export async function cancelTrip(tripId, req) {
     const cancelledAt = new Date()
     const cancelledTrip = await tx.tripTicket.update({
       where: { id: trip.id },
-      data: { status: 'CANCELLED', completedAt: cancelledAt },
+      data: {
+        status: 'CANCELLED',
+        completedAt: cancelledAt,
+        latitude: null,
+        longitude: null,
+        locationUpdatedAt: null,
+      },
     })
     await tx.truck.update({
       where: { id: trip.truck.id },
@@ -369,7 +458,13 @@ export async function changeTripRoute(tripId, input, req) {
     const changedAt = new Date()
     await tx.tripTicket.update({
       where: { id: trip.id },
-      data: { status: 'CANCELLED', completedAt: changedAt },
+      data: {
+        status: 'CANCELLED',
+        completedAt: changedAt,
+        latitude: null,
+        longitude: null,
+        locationUpdatedAt: null,
+      },
     })
     const replacementTrip = await tx.tripTicket.create({
       data: {
@@ -377,6 +472,8 @@ export async function changeTripRoute(tripId, input, req) {
         truckId: trip.truck.id,
         routeId: route.id,
         createdById: req.user.id,
+        guideId: trip.guideId,
+        estimatedArrivalAt: trip.estimatedArrivalAt,
       },
       include: {
         truck: { select: { id: true, truckId: true } },
@@ -422,7 +519,16 @@ export async function completeTrip(tripId, req) {
       throw new AppError(403, 'This truck is not assigned to your account.', 'TRUCK_NOT_ASSIGNED')
     }
     const completedAt = new Date()
-    const result = await tx.tripTicket.update({ where: { id: trip.id }, data: { status: 'COMPLETED', completedAt } })
+    const result = await tx.tripTicket.update({
+      where: { id: trip.id },
+      data: {
+        status: 'COMPLETED',
+        completedAt,
+        latitude: null,
+        longitude: null,
+        locationUpdatedAt: null,
+      },
+    })
     await tx.tripCheckpoint.updateMany({
       where: { tripTicketId: trip.id, completed: false },
       data: { completed: true, completedAt },
@@ -445,7 +551,9 @@ export async function getTrip(id) {
     },
   })
   if (!trip) throw notFound('Trip ticket not found.')
-  return trip
+  const publicTrip = { ...trip }
+  delete publicTrip.guideId
+  return publicTrip
 }
 
 export async function listTrips(req) {
@@ -468,6 +576,7 @@ export async function listTrips(req) {
             admin: { select: { id: true, fullName: true } },
           },
         },
+        guide: { select: { id: true, fullName: true } },
         route: {
           select: {
             id: true, name: true, description: true,
@@ -554,7 +663,7 @@ export async function listPublicTrips(req) {
       ...(req.query.to ? { lte: req.query.to } : {}),
     } } : {}),
   }
-  return prisma.tripTicket.findMany({
+  const trips = await prisma.tripTicket.findMany({
     where,
     take: 100,
     orderBy: { startedAt: 'desc' },
@@ -562,8 +671,13 @@ export async function listPublicTrips(req) {
       id: true,
       tripNo: true,
       status: true,
+      guideId: true,
       startedAt: true,
       completedAt: true,
+      latitude: true,
+      longitude: true,
+      locationUpdatedAt: true,
+      estimatedArrivalAt: true,
       truck: {
         select: {
           id: true, truckId: true, plateNumber: true, vehicleType: true,
@@ -583,4 +697,5 @@ export async function listPublicTrips(req) {
       },
     },
   })
+  return trips.map(({ guideId, ...trip }) => ({ ...trip, guideAssigned: Boolean(guideId) }))
 }

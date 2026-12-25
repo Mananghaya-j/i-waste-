@@ -440,6 +440,7 @@ function AdminPortal() {
 
   if (status === 'loading') return <main className="admin-loading">Checking administrator session…</main>
   if (!user) return <Navigate to="/login" replace state={{ from: location }} />
+  if (user.role === 'GUIDE') return <Navigate to="/guide" replace />
   if (!['ADMIN', 'SUPER_ADMIN'].includes(user.role)) return <Navigate to="/" replace />
   if (user.role === 'ADMIN' && location.pathname.startsWith('/super-admin')) return <Navigate to="/admin" replace />
   if (superAdmin && location.pathname === '/admin') return <Navigate to="/super-admin" replace />
@@ -1918,6 +1919,7 @@ function RoleEditor({ user, onSave }) {
       <select value={role} onChange={(event) => setRole(event.target.value)} aria-label={`Role for ${user.fullName}`}>
         <option value="RESIDENT">Resident</option>
         <option value="ADMIN">Admin</option>
+        <option value="GUIDE">Guide</option>
       </select>
       <button className="admin-button admin-button--small" disabled={saving || role === user.role}>{saving ? 'Saving…' : 'Save role'}</button>
       {error && <small role="alert">{error}</small>}

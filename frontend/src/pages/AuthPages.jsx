@@ -187,6 +187,7 @@ export function LoginPage({ modal = false }) {
 function roleHome(role) {
   if (role === 'SUPER_ADMIN') return '/super-admin'
   if (role === 'ADMIN') return '/admin'
+  if (role === 'GUIDE') return '/guide'
   return '/'
 }
 

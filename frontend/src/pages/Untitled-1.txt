@@ -1,0 +1,4 @@
+Set-Location 'C:\Users\Administrator\Desktop\New folder\i-WASTE\i-WASTE'
+$env:VITE_API_URL = 'https://<your-api-domain>/api'
+npm run mobile:sync
+npm run mobile:android

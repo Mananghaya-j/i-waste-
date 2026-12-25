@@ -16,6 +16,7 @@ import ServicesHubPage from '../pages/ServicesHubPage.jsx'
 import PasswordChangePage from '../pages/PasswordChangePage.jsx'
 import AboutPage from '../pages/AboutPage.jsx'
 import MyRequestsPage from '../pages/MyRequestsPage.jsx'
+import GuideTrackingPage from '../pages/GuideTrackingPage.jsx'
 import { useAuth } from '../hooks/useAuth.js'
 import { isAdminResidentView } from '../utils/adminResidentView.js'
 import InstallAppWidget from '../components/InstallAppWidget.jsx'
@@ -28,14 +29,25 @@ const MODAL_PATHS = new Set(['/login', '/register', '/admin/login', '/profile'])
 function roleHome(role) {
   if (role === 'SUPER_ADMIN') return '/super-admin'
   if (role === 'ADMIN') return '/admin'
+  if (role === 'GUIDE') return '/guide'
   return '/'
 }
 
 function ResidentAccess({ children }) {
   const { user, status } = useAuth()
+  if (user?.role === 'GUIDE') return <Navigate to="/guide" replace />
   if (status === 'loading') return <main className="auth-route-loading" role="status">Restoring your session…</main>
   if ((user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN') && !isAdminResidentView()) {
     return <Navigate to={roleHome(user.role)} replace />
+  }
+  return children
+}
+
+function GuideAccess({ children }) {
+  const { user, status } = useAuth()
+  if (status === 'loading') return <main className="auth-route-loading" role="status">Restoring your session…</main>
+  if (user?.role !== 'GUIDE') {
+    return <Navigate to={user ? roleHome(user.role) : '/login'} replace state={{ from: { pathname: '/guide' } }} />
   }
   return children
 }
@@ -70,6 +82,7 @@ function AppRoutes() {
         <Route path="/admin/*" element={<AdminPortal />} />
         <Route path="/super-admin" element={<AdminPortal />} />
         <Route path="/super-admin/*" element={<AdminPortal />} />
+        <Route path="/guide" element={<GuideAccess><GuideTrackingPage /></GuideAccess>} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
       {isModalPath && (

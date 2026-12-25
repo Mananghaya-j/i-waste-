@@ -133,6 +133,41 @@
 }
 
 /* ---------- Social-style community feed ---------- */
+.community-feedback-card {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 22px;
+  padding: 1.125em 1.25em;
+  border: 1px solid #dfe9e1;
+  border-radius: 16px;
+  background: linear-gradient(135deg, #f3faf4, #fff 70%);
+  box-shadow: 0 5px 18px rgba(20, 92, 58, .06);
+  scroll-margin-top: 110px;
+}
+.community-feedback-card > div > p { margin: 0 0 4px; color: #438360; font-size: 0.6875rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.community-feedback-card h2 { margin: 0; color: #145c3a; font-size: 1.125rem; }
+.community-feedback-card > div > span { display: block; margin-top: 5px; color: #65796b; font-size: 0.75rem; }
+.community-feedback-form { display: grid; gap: 12px; }
+.community-feedback-form label { display: grid; gap: 6px; color: #315a3e; font-size: 0.75rem; font-weight: 700; }
+.community-feedback-form select,
+.community-feedback-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0.75em;
+  border: 1px solid #ccdace;
+  border-radius: 9px;
+  background: #fff;
+  color: #284635;
+  font: inherit;
+  font-size: 0.8125rem;
+}
+.community-feedback-form textarea { min-height: 100px; resize: vertical; }
+.community-feedback-form select:focus,
+.community-feedback-form textarea:focus { outline: 2px solid #438360; outline-offset: 1px; }
+.community-feedback-count { justify-self: end; color: #718174; font-size: 0.625rem; font-weight: 400; }
+.community-feedback-status { margin: 0; color: #27643d; font-size: 0.75rem; }
+.community-feedback-status--error { color: #a52c2c; }
+
 .community-feed { scroll-margin-top: 110px; }
 .community-feed-heading {
   display: flex;

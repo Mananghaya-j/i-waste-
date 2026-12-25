@@ -53,6 +53,14 @@ export async function createTrip(req, res) {
   res.status(201).json({ data: await truckService.createTrip(req.body, req) })
 }
 
+export async function getGuideActiveTrip(req, res) {
+  res.json({ data: await truckService.getGuideActiveTrip(req) })
+}
+
+export async function updateGuideTripPosition(req, res) {
+  res.json({ data: await truckService.updateGuideTripPosition(req.params.id, req.body, req) })
+}
+
 export async function addCheckpoint(req, res) {
   res.status(201).json({ data: await truckService.addCheckpoint(req.params.id, req.body, req) })
 }

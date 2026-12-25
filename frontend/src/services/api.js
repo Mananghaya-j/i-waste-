@@ -190,3 +190,11 @@ export async function joinCommunityEvent({ eventId }) {
   const response = await authenticatedRequest(`/announcements/${eventId}/rsvp`, { method: 'POST', body: {} })
   return { eventId, joined: Boolean(response.data?.id) }
 }
+
+export async function submitCommunityFeedback({ type, message }) {
+  const response = await authenticatedRequest('/community-feedback', {
+    method: 'POST',
+    body: { type, message },
+  })
+  return response.data
+}

@@ -11,11 +11,17 @@ enum UserRole {
   RESIDENT
   ADMIN
   SUPER_ADMIN
+  GUIDE
 }
 
 enum AccountStatus {
   ACTIVE
   INACTIVE
+}
+
+enum CommunityFeedbackType {
+  SUGGESTION
+  PRAISE
 }
 
 enum RequestStatus {
@@ -120,6 +126,8 @@ model User {
   updatedSettings         SystemSetting[]
   createdPersonnel        Personnel[]              @relation("PersonnelCreator")
   personnelAssignments    RequestPersonnelAssignment[] @relation("RequestPersonnelAssigner")
+  guideTrips               TripTicket[]              @relation("TripGuide")
+  communityFeedback       CommunityFeedback[]
 
   @@index([role])
   @@index([status])
@@ -236,23 +244,30 @@ model RouteCheckpoint {
 }
 
 model TripTicket {
-  id          String           @id @default(uuid()) @db.Uuid
-  tripNo      String           @unique @map("trip_no") @db.VarChar(32)
-  truckId     String           @map("truck_id") @db.Uuid
-  routeId     String?          @map("route_id") @db.Uuid
-  createdById String           @map("created_by_id") @db.Uuid
-  status      TripStatus       @default(ACTIVE)
-  startedAt   DateTime         @default(now()) @map("started_at") @db.Timestamptz(3)
-  completedAt DateTime?        @map("completed_at") @db.Timestamptz(3)
-  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
-  truck       Truck            @relation(fields: [truckId], references: [id], onDelete: Restrict)
-  route       Route?           @relation(fields: [routeId], references: [id], onDelete: SetNull)
-  createdBy   User             @relation("TripCreator", fields: [createdById], references: [id], onDelete: Restrict)
-  checkpoints TripCheckpoint[]
+  id                 String           @id @default(uuid()) @db.Uuid
+  tripNo             String           @unique @map("trip_no") @db.VarChar(32)
+  truckId            String           @map("truck_id") @db.Uuid
+  routeId            String?          @map("route_id") @db.Uuid
+  createdById        String           @map("created_by_id") @db.Uuid
+  guideId            String?          @map("guide_id") @db.Uuid
+  latitude           Decimal?         @db.Decimal(9, 6)
+  longitude          Decimal?         @db.Decimal(9, 6)
+  locationUpdatedAt  DateTime?        @map("location_updated_at") @db.Timestamptz(3)
+  estimatedArrivalAt DateTime?        @map("estimated_arrival_at") @db.Timestamptz(3)
+  status             TripStatus       @default(ACTIVE)
+  startedAt          DateTime         @default(now()) @map("started_at") @db.Timestamptz(3)
+  completedAt        DateTime?        @map("completed_at") @db.Timestamptz(3)
+  createdAt          DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  truck              Truck            @relation(fields: [truckId], references: [id], onDelete: Restrict)
+  route              Route?           @relation(fields: [routeId], references: [id], onDelete: SetNull)
+  createdBy          User             @relation("TripCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  guide              User?            @relation("TripGuide", fields: [guideId], references: [id], onDelete: SetNull)
+  checkpoints        TripCheckpoint[]
 
   @@index([truckId, startedAt])
   @@index([routeId])
   @@index([status])
+  @@index([guideId, status])
   @@map("trip_tickets")
 }
 
@@ -559,6 +574,19 @@ model EventRsvp {
   @@unique([announcementId, userId])
   @@index([userId, createdAt])
   @@map("event_rsvps")
+}
+
+model CommunityFeedback {
+  id        String                @id @default(uuid()) @db.Uuid
+  type      CommunityFeedbackType
+  message   String                @db.VarChar(2000)
+  userId    String                @map("user_id") @db.Uuid
+  createdAt DateTime              @default(now()) @map("created_at") @db.Timestamptz(3)
+  user      User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([type, createdAt])
+  @@map("community_feedback")
 }
 
 model SystemSetting {

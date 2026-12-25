@@ -7,7 +7,7 @@ import { paginationSchema } from '../utils/pagination.js'
 
 const router = Router()
 const idParams = z.object({ id: z.string().uuid() })
-const roleSchema = z.object({ role: z.enum(['RESIDENT', 'ADMIN']) }).strict()
+const roleSchema = z.object({ role: z.enum(['RESIDENT', 'ADMIN', 'GUIDE']) }).strict()
 const personnelSchema = z.object({
   fullName: z.string().trim().min(2).max(120),
   position: z.preprocess(

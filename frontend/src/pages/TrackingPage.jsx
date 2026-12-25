@@ -6,6 +6,7 @@ import SiteNavbar from '../components/SiteNavbar.jsx'
 import { authenticatedRequest, publicRequest, watchTrackingUpdates } from '../services/authApi.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { estimateArrivals, nearestRouteId } from '../utils/tracking.js'
+import ModalDialog from '../components/ModalDialog.jsx'
 import AppStartupLoader from '../components/AppStartupLoader.jsx'
 
 const STATUSES = [
@@ -89,6 +90,12 @@ function normalizeTicket(ticket) {
     current,
     routeEnd: ticket.status === 'COMPLETED' ? ticket.completedAt : null,
     cancelledAt: ticket.status === 'CANCELLED' ? ticket.completedAt : null,
+    latitude: ticket.latitude === null ? null : Number(ticket.latitude),
+    longitude: ticket.longitude === null ? null : Number(ticket.longitude),
+    locationUpdatedAt: ticket.locationUpdatedAt,
+    estimatedArrivalAt: ticket.estimatedArrivalAt,
+    guide: ticket.guide || null,
+    guideAssigned: ticket.guideAssigned ?? Boolean(ticket.guide),
     total: route?.streets.length || 0,
     status: ticket.status,
   }
@@ -125,6 +132,9 @@ function stopsFor(truck, ticket, route) {
 }
 
 function truckPosition(truck, ticket, route) {
+  if (Number.isFinite(ticket?.latitude) && Number.isFinite(ticket?.longitude)) {
+    return [ticket.latitude, ticket.longitude]
+  }
   const streets = route?.streets || []
   if (!streets.length) return null
   const { arrival, current } = tripState(ticket)
@@ -483,13 +493,13 @@ function ResidentView({
 
       <section className="t2-card t2-live-map-card" aria-labelledby="live-map-title">
         <div className="t2-route-picker-heading">
-          <div><h2 id="live-map-title">Live collection map</h2><p className="t2-sub">Route and truck positions reflect the latest recorded trip checkpoints, not GPS.</p></div>
+          <div><h2 id="live-map-title">Live collection map</h2><p className="t2-sub">When a Guide is assigned and sharing GPS, the map shows the latest phone location; otherwise it shows the latest recorded route stop.</p></div>
           <div className="t2-actions">
             <button type="button" className="t2-btn t2-btn--solid" onClick={onShowLocation} disabled={locating}>
               {locating ? 'Locating…' : userLocation ? 'Refresh my location' : 'Show my location'}
             </button>
             {userLocation && <button type="button" className="t2-btn" onClick={onClearLocation}>Clear location</button>}
-            <span className="t2-live-indicator"><i /> Updates every 15 seconds while this page is visible</span>
+            <span className="t2-live-indicator"><i /> Refreshes when a trip, checkpoint, or GPS position changes</span>
           </div>
         </div>
         <p className="t2-sub">Your device location is requested only when you tap and stays on this device for this map view.</p>
@@ -502,7 +512,10 @@ function ResidentView({
             onRequestUserLocation={onShowLocation}
           />
         </div>
-        {!selectedRoutes.some((route) => route.streets.some((street) => Array.isArray(street.position))) && (
+        {!selectedRoutes.some((route) =>
+          route.streets.some((street) => Array.isArray(street.position)) ||
+          activeTickets.some((ticket) => ticket.routeId === route.id && Number.isFinite(ticket.latitude) && Number.isFinite(ticket.longitude)),
+        ) && (
           <p className="t2-sub">Map coordinates are not available for the selected routes. Route details and recorded times are shown below.</p>
         )}
       </section>
@@ -545,8 +558,16 @@ function ActiveTripDetails({ ticket, route, tickets }) {
       <div className="t2-eta-summary">
         <span>Route started<b>{formatDateTime(ticket.routeStart)}</b></span>
         <span>Current street<b>{ticket.truckDetails.currentStreet || stops.find((stop) => stop.state === 'current')?.name || 'Awaiting first checkpoint'}</b></span>
-        <span>Next estimated arrival<b>{nextEstimatedAt ? formatDateTime(nextEstimatedAt) : 'Not enough timing history'}</b></span>
-        <span>Estimated time to next stop<b>{remaining || 'Unavailable'}</b></span>
+        <span>{ticket.guideAssigned ? 'Next estimated arrival' : 'Estimated route arrival'}<b>
+          {nextEstimatedAt
+            ? formatDateTime(nextEstimatedAt)
+            : ticket.estimatedArrivalAt
+              ? formatDateTime(ticket.estimatedArrivalAt)
+              : 'Not enough timing history'}
+        </b></span>
+        <span>{ticket.guideAssigned ? 'Estimated time to next stop' : 'Estimated time remaining'}<b>
+          {remaining || (ticket.estimatedArrivalAt ? formatRemaining(ticket.estimatedArrivalAt) : 'Unavailable')}
+        </b></span>
       </div>
       <ol className="t2-timeline">
         {route.streets.map((street, index) => {
@@ -567,9 +588,11 @@ function ActiveTripDetails({ ticket, route, tickets }) {
           )
         })}
       </ol>
-      <p className="t2-sub">{sampleCount
-        ? `Estimates use ${sampleCount} recorded route segment${sampleCount === 1 ? '' : 's'} from this route. Actual times can vary with traffic and collection conditions.`
-        : 'Estimated times will appear after trips on this route have recorded checkpoint timings.'}</p>
+      <p className="t2-sub">{!ticket.guideAssigned && ticket.estimatedArrivalAt
+        ? 'This arrival time was entered by the administrator at dispatch. Actual times can vary with traffic and collection conditions.'
+        : sampleCount
+          ? `Estimates use ${sampleCount} recorded route segment${sampleCount === 1 ? '' : 's'} from this route. Actual times can vary with traffic and collection conditions.`
+          : 'Estimated times will appear after trips on this route have recorded checkpoint timings.'}</p>
     </section>
   )
 }
@@ -578,7 +601,11 @@ function ActiveTripDetails({ ticket, route, tickets }) {
 
 const EMPTY_TRUCK_FORM = { plate: '', id: '', type: '', driverName: '', crew: '' }
 
-function AdminPanel({ trucks, tickets, routes, scanLog, workingId, currentUserId, isSuperAdmin, onScan, onRegister, onStart, onArrive, onSetPosition, onSelectTruck, onComplete, onStatus }) {
+function isFutureEta(value) {
+  return !value || new Date(value).getTime() > Date.now()
+}
+
+function AdminPanel({ trucks, tickets, routes, guides, scanLog, workingId, currentUserId, isSuperAdmin, onScan, onRegister, onStart, onArrive, onSetPosition, onSelectTruck, onComplete, onStatus }) {
   const [code, setCode] = useState('')
   const [message, setMessage] = useState(null)
   const [verifiedScan, setVerifiedScan] = useState(null)
@@ -587,6 +614,11 @@ function AdminPanel({ trucks, tickets, routes, scanLog, workingId, currentUserId
   const [routeId, setRouteId] = useState(routes[0]?.id || '')
   const [assignmentTruckId, setAssignmentTruckId] = useState('')
   const [assignmentRouteId, setAssignmentRouteId] = useState('')
+  const [assignmentGuideId, setAssignmentGuideId] = useState('')
+  const [assignmentEta, setAssignmentEta] = useState('')
+  const [ticketGuideId, setTicketGuideId] = useState('')
+  const [ticketEta, setTicketEta] = useState('')
+  const [pendingDispatch, setPendingDispatch] = useState(null)
   const [working, setWorking] = useState(false)
 
   const truck = trucks.find((t) => t.id === workingId)
@@ -617,6 +649,11 @@ function AdminPanel({ trucks, tickets, routes, scanLog, workingId, currentUserId
   const completedOrUnloadingTrucks = trucks.filter((item) =>
     ['ROUTE_COMPLETED', 'UNLOADING_LANDFILL'].includes(item.status),
   )
+  const assignedGuideIds = new Set(activeTickets.map((item) => item.guide?.id).filter(Boolean))
+  const availableGuides = guides.filter((guide) => !assignedGuideIds.has(guide.id))
+  const dispatchTruck = pendingDispatch && trucks.find((item) => item.id === pendingDispatch.truckId)
+  const dispatchRoute = pendingDispatch && routes.find((item) => item.id === pendingDispatch.routeId)
+  const dispatchGuide = pendingDispatch && guides.find((item) => item.id === pendingDispatch.guideId)
 
   function updateForm(e) { setForm((f) => ({ ...f, [e.target.name]: e.target.value })) }
 
@@ -655,23 +692,45 @@ function AdminPanel({ trucks, tickets, routes, scanLog, workingId, currentUserId
     }
   }
 
-  async function submitTripStart() {
-    const saved = await runAction(() => onStart(truck.id, selectedRouteId), 'Trip ticket created and route started.')
-    if (saved) setVerifiedScan(null)
+  function requestDispatchConfirmation(truckId, routeId, guideId, eta, source) {
+    if (!guideId && !eta) {
+      setMessage({ error: true, text: 'Assign a Guide or enter an estimated arrival time before dispatch.' })
+      return
+    }
+    if (!isFutureEta(eta)) {
+      setMessage({ error: true, text: 'Estimated arrival must be in the future.' })
+      return
+    }
+    setMessage(null)
+    setPendingDispatch({ truckId, routeId, guideId, eta, source })
+  }
+
+  async function confirmDispatch() {
+    if (!pendingDispatch) return
+    const saved = await runAction(
+      () => onStart(pendingDispatch.truckId, pendingDispatch.routeId, pendingDispatch.guideId, pendingDispatch.eta),
+      'Route assigned and trip started.',
+    )
+    if (!saved) return
+    if (pendingDispatch.source === 'qr') setVerifiedScan(null)
+    else {
+      onSelectTruck(pendingDispatch.truckId)
+      setAssignmentTruckId('')
+      setAssignmentRouteId('')
+      setAssignmentGuideId('')
+      setAssignmentEta('')
+    }
+    setPendingDispatch(null)
   }
 
   async function submitAssignment(event) {
     event.preventDefault()
     if (!assignmentTruckId || !assignmentRouteId) return
-    const saved = await runAction(
-      () => onStart(assignmentTruckId, assignmentRouteId),
-      'Route assigned and trip started.',
-    )
-    if (saved) {
-      onSelectTruck(assignmentTruckId)
-      setAssignmentTruckId('')
-      setAssignmentRouteId('')
-    }
+    requestDispatchConfirmation(assignmentTruckId, assignmentRouteId, assignmentGuideId, assignmentEta, 'assignment')
+  }
+
+  function submitTripStart() {
+    requestDispatchConfirmation(truck.id, selectedRouteId, ticketGuideId, ticketEta, 'qr')
   }
 
   async function submitArrival() {
@@ -735,9 +794,18 @@ function AdminPanel({ trucks, tickets, routes, scanLog, workingId, currentUserId
               {routes.filter((item) => item.isActive !== false).map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
             </select>
           </label>
+          <label className="t2-field">Guide (optional)
+            <select value={assignmentGuideId} onChange={(event) => setAssignmentGuideId(event.target.value)}>
+              <option value="">No Guide · use estimated arrival</option>
+              {availableGuides.map((guide) => <option key={guide.id} value={guide.id}>{guide.fullName}</option>)}
+            </select>
+          </label>
+          <label className="t2-field">Estimated route arrival{assignmentGuideId ? ' (optional)' : ''}
+            <input type="datetime-local" value={assignmentEta} onChange={(event) => setAssignmentEta(event.target.value)} required={!assignmentGuideId} />
+          </label>
           <div className="t2-field t2-field--full">
-            <button className="t2-btn t2-btn--solid" type="submit" disabled={working || !assignmentTruckId || !assignmentRouteId}>
-              {working ? 'Assigning…' : 'Assign route and start trip'}
+            <button className="t2-btn t2-btn--solid" type="submit" disabled={working || !assignmentTruckId || !assignmentRouteId || (!assignmentGuideId && !assignmentEta)}>
+              Review and confirm dispatch
             </button>
           </div>
         </form>
@@ -777,7 +845,7 @@ function AdminPanel({ trucks, tickets, routes, scanLog, workingId, currentUserId
       <div className="t2-card">
         <div>
           <h2>Manage truck position and QR check-ins</h2>
-          <p className="t2-sub">Start trips and record stop check-ins with the truck QR. For an active trip, admins can also select the truck’s current route stop manually. Both methods update checkpoint-based tracking, not GPS.</p>
+          <p className="t2-sub">Start trips and record stop check-ins with the truck QR. For an active trip, admins can also select the current route stop manually. Assigned Guides can share phone GPS after dispatch.</p>
         </div>
 
         <form className="t2-row" onSubmit={submitScan}>
@@ -865,8 +933,17 @@ function AdminPanel({ trucks, tickets, routes, scanLog, workingId, currentUserId
                     {routes.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
                   </select>
                 </label>
-                <button className="t2-btn t2-btn--solid" type="button" disabled={!selectedRouteId || ['MAINTENANCE', 'UNLOADING_LANDFILL'].includes(truck.status) || working || verifiedScan?.truckId !== truck.id} onClick={submitTripStart}>
-                  {working ? 'Starting…' : 'Create trip ticket & start route'}
+                <label className="t2-field">Guide (optional)
+                  <select value={ticketGuideId} onChange={(event) => setTicketGuideId(event.target.value)}>
+                    <option value="">No Guide · use estimated arrival</option>
+                    {availableGuides.map((guide) => <option key={guide.id} value={guide.id}>{guide.fullName}</option>)}
+                  </select>
+                </label>
+                <label className="t2-field">Estimated route arrival{ticketGuideId ? ' (optional)' : ''}
+                  <input type="datetime-local" value={ticketEta} onChange={(event) => setTicketEta(event.target.value)} required={!ticketGuideId} />
+                </label>
+                <button className="t2-btn t2-btn--solid" type="button" disabled={!selectedRouteId || (!ticketGuideId && !ticketEta) || ['MAINTENANCE', 'UNLOADING_LANDFILL'].includes(truck.status) || working || verifiedScan?.truckId !== truck.id} onClick={submitTripStart}>
+                  Review and confirm dispatch
                 </button>
                 {verifiedScan?.truckId !== truck.id && <p className="t2-sub">Scan this truck’s unique QR code to start its route.</p>}
                 {truck.status === 'MAINTENANCE' && <p className="t2-sub">A truck under maintenance cannot start a trip.</p>}
@@ -924,6 +1001,35 @@ function AdminPanel({ trucks, tickets, routes, scanLog, workingId, currentUserId
         )}
       </div>
     </div>
+    {pendingDispatch && dispatchTruck && dispatchRoute && (
+      <ModalDialog
+        titleId="tracking-dispatch-confirm-title"
+        onClose={() => !working && setPendingDispatch(null)}
+      >
+        <div className="t2-card">
+          <p className="tracking-eyebrow">Admin dispatch confirmation</p>
+          <h2 id="tracking-dispatch-confirm-title">Confirm truck and route</h2>
+          <div className="t2-details">
+            <span>Truck<b>{dispatchTruck.displayId} · {dispatchTruck.plate}</b></span>
+            <span>Vehicle<b>{dispatchTruck.type}</b></span>
+            <span>Driver / crew<b>{dispatchTruck.crew}</b></span>
+            <span>Route<b>{dispatchRoute.name}</b></span>
+            <span>Guide<b>{dispatchGuide?.fullName || 'Not assigned'}</b></span>
+            <span>Estimated arrival<b>{pendingDispatch.eta
+              ? new Date(pendingDispatch.eta).toLocaleString()
+              : 'GPS tracking after Guide starts sharing'}</b></span>
+          </div>
+          <p className="t2-sub">Stops: {dispatchRoute.streets.map((street) => street.name).join(' → ') || 'No stops configured'}</p>
+          {message?.error && <p className="t2-msg t2-msg--error" role="alert">{message.text}</p>}
+          <div className="t2-actions">
+            <button type="button" className="t2-btn" disabled={working} onClick={() => setPendingDispatch(null)}>Back to dispatch</button>
+            <button type="button" className="t2-btn t2-btn--solid" disabled={working} onClick={confirmDispatch}>
+              {working ? 'Starting route…' : 'Confirm and start route'}
+            </button>
+          </div>
+        </div>
+      </ModalDialog>
+    )}
     </>
   )
 }
@@ -1034,6 +1140,7 @@ export default function TrackingPage() {
   const [qrImages, setQrImages] = useState({})
   const [routes, setRoutes] = useState([])
   const [tickets, setTickets] = useState([])
+  const [guides, setGuides] = useState([])
   const [selectedRouteIds, setSelectedRouteIds] = useState([])
   const [scanLog, setScanLog] = useState([])
   const [workingId, setWorkingId] = useState('')
@@ -1052,15 +1159,17 @@ export default function TrackingPage() {
       const tripsRequest = isAdmin
         ? authenticatedRequest('/trips?limit=100')
         : publicRequest('/trips/public')
-      const [truckResponse, routeResponse, tripResponse] = await Promise.all([
+      const [truckResponse, routeResponse, tripResponse, guideResponse] = await Promise.all([
         isAdmin ? authenticatedRequest('/trucks/manage?limit=100') : Promise.resolve({ data: [] }),
         publicRequest('/routes'),
         tripsRequest,
+        isAdmin ? authenticatedRequest('/users/roles?limit=100') : Promise.resolve({ data: [] }),
       ])
       const normalizedTickets = (tripResponse.data || []).map(normalizeTicket)
       const normalizedRoutes = (routeResponse.data || []).map(normalizeRoute)
       setTickets(normalizedTickets)
       setRoutes(normalizedRoutes)
+      setGuides((guideResponse.data || []).filter((account) => account.role === 'GUIDE' && account.status === 'ACTIVE'))
       setSelectedRouteIds((current) => current.filter((id) => normalizedRoutes.some((route) => route.id === id)))
       setTrucks((truckResponse.data || []).map((truck) => ({
         ...normalizeTruck(truck, normalizedTickets),
@@ -1221,8 +1330,16 @@ export default function TrackingPage() {
     return { truck }
   }
 
-  async function startRoute(truckId, routeId) {
-    await authenticatedRequest('/trips', { method: 'POST', body: { truckId, routeId } })
+  async function startRoute(truckId, routeId, guideId, eta) {
+    await authenticatedRequest('/trips', {
+      method: 'POST',
+      body: {
+        truckId,
+        routeId,
+        ...(guideId ? { guideId } : {}),
+        ...(eta ? { estimatedArrivalAt: new Date(eta).toISOString() } : {}),
+      },
+    })
     await refresh()
   }
 
@@ -1265,7 +1382,7 @@ export default function TrackingPage() {
         <header className="tracking-heading">
           <p className="tracking-eyebrow">GARBAGE TRUCK TRACKING</p>
           <h1>Waste collection tracking</h1>
-          <p>See the latest admin-recorded route stop, collection progress, and completed streets. Positions are based on QR check-ins or manual staff updates, not GPS.</p>
+          <p>See live truck positions when an assigned Guide shares GPS, plus admin-recorded route stops and collection progress.</p>
         </header>
 
         {error && <p className="t2-msg t2-msg--error" role="alert">{error}</p>}
@@ -1298,7 +1415,7 @@ export default function TrackingPage() {
         )}
         {activeView === 'tickets' && (
           <AdminPanel
-            trucks={trucks} tickets={tickets} routes={routes} scanLog={scanLog} workingId={workingId}
+            trucks={trucks} tickets={tickets} routes={routes} guides={guides} scanLog={scanLog} workingId={workingId}
             currentUserId={user.id} isSuperAdmin={user.role === 'SUPER_ADMIN'}
             onScan={handleScan} onRegister={handleRegister} onStart={startRoute}
             onArrive={recordArrival} onSetPosition={setTripPosition}

@@ -48,7 +48,14 @@ export const routeSchema = z.object({
 
 export const tripSchema = z.object({
   truckId: z.string().uuid(),
-  routeId: z.string().uuid().optional(),
+  routeId: z.string().uuid(),
+  guideId: z.string().uuid().nullable().optional(),
+  estimatedArrivalAt: z.string().datetime().nullable().optional(),
+}).strict()
+
+export const tripGpsPositionSchema = z.object({
+  latitude: z.number().min(-90).max(90),
+  longitude: z.number().min(-180).max(180),
 }).strict()
 
 export const tripCheckpointSchema = z.object({

@@ -4,7 +4,7 @@ import * as controller from '../controllers/truckController.js'
 import { authenticate, authorize } from '../middleware/auth.js'
 import { validate } from '../middleware/validate.js'
 import { paginationSchema } from '../utils/pagination.js'
-import { truckSchema, truckUpdateSchema, routeSchema, tripSchema, tripCheckpointSchema, tripPositionSchema, tripRouteChangeSchema, tripListQuerySchema, publicTripListQuerySchema } from '../validations/trucks.js'
+import { truckSchema, truckUpdateSchema, routeSchema, tripSchema, tripGpsPositionSchema, tripCheckpointSchema, tripPositionSchema, tripRouteChangeSchema, tripListQuerySchema, publicTripListQuerySchema } from '../validations/trucks.js'
 
 const idParams = z.object({ id: z.string().uuid() })
 const codeParams = z.object({ code: z.string().uuid() })
@@ -28,6 +28,8 @@ tripsRouter.get('/events', controller.streamPublicTracking)
 tripsRouter.get('/public', validate({ query: publicTripListQuerySchema }), controller.listPublicTrips)
 tripsRouter.post('/', authenticate, authorize('ADMIN', 'SUPER_ADMIN'), validate({ body: tripSchema }), controller.createTrip)
 tripsRouter.get('/', authenticate, authorize('ADMIN', 'SUPER_ADMIN'), validate({ query: tripListQuerySchema }), controller.listTrips)
+tripsRouter.get('/guide/active', authenticate, authorize('GUIDE'), controller.getGuideActiveTrip)
+tripsRouter.patch('/:id/gps', authenticate, authorize('GUIDE'), validate({ params: idParams, body: tripGpsPositionSchema }), controller.updateGuideTripPosition)
 tripsRouter.get('/route-changes', authenticate, authorize('ADMIN', 'SUPER_ADMIN'), validate({
   query: z.object({ truckId: z.string().uuid().optional() }).strict(),
 }), controller.listTripRouteChanges)
