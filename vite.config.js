@@ -5,6 +5,26 @@ export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '')
   const configuredApiUrl = env.VITE_API_URL || env.VITE_API_BASE_URL || '/api'
 
+  if (mode === 'production') {
+    if (!env.VITE_API_URL && !env.VITE_API_BASE_URL) {
+      throw new Error('Production builds require VITE_API_URL to point to the deployed HTTPS API.')
+    }
+
+    let productionApiUrl
+    try {
+      productionApiUrl = new URL(configuredApiUrl)
+    } catch {
+      throw new Error('Production builds require VITE_API_URL to be an absolute HTTPS API URL.')
+    }
+
+    if (productionApiUrl.protocol !== 'https:' ||
+      productionApiUrl.username ||
+      productionApiUrl.password ||
+      ['localhost', '127.0.0.1', '[::1]'].includes(productionApiUrl.hostname)) {
+      throw new Error('Production builds require a public HTTPS API URL without embedded credentials.')
+    }
+  }
+
   if (mode === 'mobile') {
     let mobileApiUrl
     try {
@@ -20,6 +40,9 @@ export default defineConfig(({ mode }) => {
   const apiOrigin = /^https?:\/\//i.test(configuredApiUrl)
     ? new URL(configuredApiUrl).origin
     : "'self'"
+  const localConnectOrigins = mode === 'production'
+    ? []
+    : ['capacitor://localhost', 'https://localhost', 'http://localhost']
   const contentSecurityPolicy = [
     "default-src 'self'",
     "base-uri 'self'",
@@ -29,7 +52,7 @@ export default defineConfig(({ mode }) => {
     `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`,
     `font-src 'self' data: https://fonts.gstatic.com`,
     `img-src 'self' data: blob: ${apiOrigin} https://*.tile.openstreetmap.org`,
-    `connect-src 'self' ${apiOrigin} https://*.tile.openstreetmap.org https://overpass-api.de https://nominatim.openstreetmap.org capacitor://localhost https://localhost http://localhost`,
+    `connect-src 'self' ${apiOrigin} https://*.tile.openstreetmap.org https://overpass-api.de https://nominatim.openstreetmap.org ${localConnectOrigins.join(' ')}`,
   ].join('; ')
 
   return {

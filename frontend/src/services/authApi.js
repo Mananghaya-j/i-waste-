@@ -3,6 +3,7 @@ import { SecureStorage } from '@aparajita/capacitor-secure-storage'
 
 const configuredApiUrl = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL
 const API_BASE_URL = (configuredApiUrl || '/api').replace(/\/+$/, '')
+const API_REQUEST_TIMEOUT_MS = 45000
 const isNativeApp = Capacitor.isNativePlatform()
 const apiUrl = new URL(API_BASE_URL, window.location.origin)
 if (!['http:', 'https:'].includes(apiUrl.protocol)) {
@@ -61,12 +62,34 @@ async function request(
   if (body !== undefined && !isFormData) headers['Content-Type'] = 'application/json'
   if (authenticated && accessToken) headers.Authorization = `Bearer ${accessToken}`
 
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method,
-    headers,
-    credentials: isNativeApp ? 'omit' : 'include',
-    body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
-  })
+  const controller = new AbortController()
+  const timeoutId = window.setTimeout(() => controller.abort(), API_REQUEST_TIMEOUT_MS)
+  let response
+  let responseBody
+  try {
+    response = await fetch(`${API_BASE_URL}${path}`, {
+      method,
+      headers,
+      credentials: isNativeApp ? 'omit' : 'include',
+      body: body === undefined ? undefined : isFormData ? body : JSON.stringify(body),
+      signal: controller.signal,
+    })
+    if (response.status !== 204) {
+      responseBody = response.ok
+        ? responseType === 'blob' ? await response.blob() : await response.json().catch(() => null)
+        : await response.json().catch(() => null)
+    }
+  } catch (error) {
+    if (controller.signal.aborted) {
+      throw new Error('The request timed out. Check your connection and try again.', { cause: error })
+    }
+    if (!response) {
+      throw new Error('Could not reach the i-WASTE server. Check your connection and try again.', { cause: error })
+    }
+    throw error
+  } finally {
+    window.clearTimeout(timeoutId)
+  }
 
   if (response.status === 401 && authenticated && isNativeApp && retryNativeAuth && !path.startsWith('/auth/')) {
     const session = await restoreSession()
@@ -74,9 +97,6 @@ async function request(
   }
 
   if (response.status === 204) return null
-  const responseBody = response.ok
-    ? responseType === 'blob' ? await response.blob() : await response.json().catch(() => null)
-    : await response.json().catch(() => null)
   if (!response.ok) {
     const error = new Error(responseBody?.error?.message || 'We couldn’t complete that request. Please try again.')
     error.status = response.status
