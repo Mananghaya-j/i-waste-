@@ -7,21 +7,23 @@ export default defineConfig(({ mode }) => {
 
   if (mode === 'production') {
     if (!env.VITE_API_URL && !env.VITE_API_BASE_URL) {
-      throw new Error('Production builds require VITE_API_URL to point to the deployed HTTPS API.')
+      throw new Error('Production builds require VITE_API_URL to point to the deployed HTTPS API or same-origin /api path.')
     }
 
-    let productionApiUrl
-    try {
-      productionApiUrl = new URL(configuredApiUrl)
-    } catch {
-      throw new Error('Production builds require VITE_API_URL to be an absolute HTTPS API URL.')
-    }
+    if (configuredApiUrl !== '/api') {
+      let productionApiUrl
+      try {
+        productionApiUrl = new URL(configuredApiUrl)
+      } catch {
+        throw new Error('Production builds require VITE_API_URL to be an absolute HTTPS API URL or exactly /api.')
+      }
 
-    if (productionApiUrl.protocol !== 'https:' ||
-      productionApiUrl.username ||
-      productionApiUrl.password ||
-      ['localhost', '127.0.0.1', '[::1]'].includes(productionApiUrl.hostname)) {
-      throw new Error('Production builds require a public HTTPS API URL without embedded credentials.')
+      if (productionApiUrl.protocol !== 'https:' ||
+        productionApiUrl.username ||
+        productionApiUrl.password ||
+        ['localhost', '127.0.0.1', '[::1]'].includes(productionApiUrl.hostname)) {
+        throw new Error('Production builds require a public HTTPS API URL without embedded credentials.')
+      }
     }
   }
 

@@ -8,64 +8,59 @@ function apiError(status, code, message) {
   })
 }
 
-function getBackendOrigin(value) {
-  if (!value) return null
-
-  try {
-    const origin = new URL(value)
-    if (
-      origin.protocol !== 'https:' ||
-      origin.username ||
-      origin.password ||
-      origin.pathname !== '/' ||
-      origin.search ||
-      origin.hash
-    ) return null
-    return origin
-  } catch {
-    return null
-  }
-}
-
 export default {
   async fetch(request, env) {
     const requestUrl = new URL(request.url)
+
+    // Preserve existing frontend asset handling
     if (requestUrl.pathname !== '/api' && !requestUrl.pathname.startsWith('/api/')) {
       return env.ASSETS.fetch(request)
     }
 
-    const backendOrigin = getBackendOrigin(env.BACKEND_ORIGIN)
-    if (!backendOrigin || backendOrigin.origin === requestUrl.origin) {
-      return apiError(503, 'API_BACKEND_UNAVAILABLE', 'The API backend is not configured.')
+    // Verify that the private VPC Service binding exists
+    if (!env.VPC_SERVICE) {
+      return apiError(
+        503,
+        'API_BACKEND_UNAVAILABLE',
+        'The private API backend is not configured.'
+      )
     }
 
-    const backendUrl = new URL(`${requestUrl.pathname}${requestUrl.search}`, backendOrigin)
-    if (backendUrl.pathname === '/api/health') backendUrl.pathname = '/health'
+    // Preserve API paths and query parameters
+    const backendPath =
+      requestUrl.pathname === '/api/health'
+        ? '/health'
+        : requestUrl.pathname
 
+    const backendUrl = new URL(
+      `http://127.0.0.1:4000${backendPath}${requestUrl.search}`
+    )
+
+    // Preserve original request headers
     const headers = new Headers(request.headers)
     headers.set('X-Forwarded-Host', requestUrl.host)
     headers.set('X-Forwarded-Proto', 'https')
 
-    const accessClientId = env.CF_ACCESS_CLIENT_ID
-    const accessClientSecret = env.CF_ACCESS_CLIENT_SECRET
-    if (Boolean(accessClientId) !== Boolean(accessClientSecret)) {
-      return apiError(503, 'API_BACKEND_UNAVAILABLE', 'The API backend authentication is not configured.')
-    }
-    if (accessClientId && accessClientSecret) {
-      headers.set('CF-Access-Client-Id', accessClientId)
-      headers.set('CF-Access-Client-Secret', accessClientSecret)
-    }
-
+    // Preserve HTTP method, body, and authentication headers
     const backendRequest = new Request(backendUrl, request)
-    for (const [name, value] of headers) backendRequest.headers.set(name, value)
+
+    for (const [name, value] of headers) {
+      backendRequest.headers.set(name, value)
+    }
 
     try {
-      return await fetch(backendRequest)
+      // Forward through the private Cloudflare Workers VPC Service
+      return await env.VPC_SERVICE.fetch(backendRequest)
     } catch (error) {
-      console.error('API backend request failed.', {
+      console.error('Private API backend request failed.', {
         name: error instanceof Error ? error.name : 'UnknownError',
       })
-      return apiError(502, 'API_BACKEND_UNAVAILABLE', 'The API backend could not be reached.')
+
+      return apiError(
+        502,
+        'API_BACKEND_UNAVAILABLE',
+        'The private API backend could not be reached.'
+      )
     }
   },
 }
