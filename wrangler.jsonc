@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "i-waste",
+  "name": "iwaste-api",
   "main": "./worker.js",
   "compatibility_date": "2025-03-01",
   "assets": {
@@ -11,5 +11,11 @@
       "/api/*"
     ],
     "not_found_handling": "single-page-application"
-  }
+  },
+  "vpc_services": [
+    {
+      "binding": "VPC_SERVICE",
+      "service_id": "01a2b0d7-577f-7bb2-a79f-21927d8e2645"
+    }
+  ]
 }

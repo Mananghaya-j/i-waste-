@@ -62,7 +62,7 @@ The root `VITE_API_URL` may be a relative `/api` path when the web host proxies 
 ### Frontend
 
 - Build with `npm ci` and `npm run build`; publish the generated `dist/` directory.
-- Set `VITE_API_URL` in the hosting provider's build environment before building. Use `/api` only when the production web host forwards `/api` to the backend; otherwise use the backend's HTTPS API base URL. Keep the frontend and API same-site (for example, sibling subdomains) or use a same-origin proxy so the `SameSite=Strict` refresh cookie can be sent.
+- For the web build, set `VITE_API_URL=/api`; the Worker already forwards this same-origin path to the backend, avoiding cross-origin browser requests. For mobile builds, use the absolute HTTPS URL `https://i-waste.org/api` because the native app has no website origin to resolve a relative path against. Set the backend's production `CLIENT_URL` to exactly `https://i-waste.org` so its Origin/CSRF checks accept the website. The mobile OTA workflow uses the GitHub `VITE_API_URL` repository variable, which should remain the absolute HTTPS URL.
 - Configure the chosen static host to return `index.html` for client-side routes, and set its security headers. This repository intentionally does not include provider-specific hosting configuration.
 - Do not put database credentials, JWT secrets, or other private values in `VITE_*` variables; Vite variables are public in the generated bundle.
 
