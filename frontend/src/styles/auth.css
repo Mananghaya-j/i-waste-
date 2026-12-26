@@ -200,6 +200,19 @@
   text-decoration: underline;
 }
 
+.auth-guest-option {
+  position: absolute;
+  left: 2.75em;
+  bottom: 15em;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+.auth-aside .auth-guest-prompt { margin: 0; }
+.auth-guest-link { align-self: flex-start; width: fit-content; max-width: 100%; }
+
 /* Right: sage panel */
 .auth-aside {
   position: relative;
@@ -366,6 +379,8 @@
   .auth-aside {
     padding: 1.625em 1.75em 1.875em;
   }
+
+  .auth-guest-option { left: 1.75em; bottom: 1em; }
 
   .auth-aside-copy { max-width: none; }
   .auth-aside h2 { font-size: 1.1875rem; margin-bottom: 8px; }

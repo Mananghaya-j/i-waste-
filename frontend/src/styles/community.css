@@ -43,6 +43,7 @@
   gap: 16px;
   min-width: 0;
 }
+.community-sidebar .community-feedback-card { margin-bottom: 0; }
 
 .community-side-card {
   min-width: 0;
@@ -196,6 +197,7 @@
   font-weight: 700;
 }
 .community-post-list { display: grid; gap: 16px; margin-top: 18px; }
+.community-post-list--empty { margin-top: 0; }
 .community-post {
   overflow: hidden;
   padding: 1.125em 1.25em;

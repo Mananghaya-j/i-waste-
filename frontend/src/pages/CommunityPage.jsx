@@ -135,7 +135,6 @@ function CommunityPage() {
         <section className="service-intro">
           <p className="service-overline">BAGONG SILANGAN · COMMUNITY</p>
           <h1>Community events and updates</h1>
-          <p>See the latest announcements, greetings, and activities from your community.</p>
         </section>
 
         {error && <p className="community-message community-message--error" role="alert">{error}</p>}
@@ -159,60 +158,15 @@ function CommunityPage() {
             </nav>
 
             <div className="community-content">
-              <section className="community-feedback-card" id="community-feedback" aria-labelledby="community-feedback-title">
-                <div>
-                  <p>Have a thought?</p>
-                  <h2 id="community-feedback-title">Share a suggestion or praise</h2>
-                  <span>Your feedback helps the community improve.</span>
-                </div>
-                {user ? (
-                  <form className="community-feedback-form" onSubmit={submitFeedback}>
-                    <label>
-                      Feedback type
-                      <select value={feedbackType} onChange={(event) => setFeedbackType(event.target.value)}>
-                        <option value="SUGGESTION">Suggestion</option>
-                        <option value="PRAISE">Praise</option>
-                      </select>
-                    </label>
-                    <label>
-                      Message
-                      <textarea
-                        value={feedbackMessage}
-                        onChange={(event) => setFeedbackMessage(event.target.value)}
-                        minLength={3}
-                        maxLength={2000}
-                        rows={4}
-                        placeholder="Write your suggestion or praise…"
-                        required
-                      />
-                      <span className="community-feedback-count">{feedbackMessage.length}/2000</span>
-                    </label>
-                    {feedbackError && <p className="community-feedback-status community-feedback-status--error" role="alert">{feedbackError}</p>}
-                    {feedbackSuccess && <p className="community-feedback-status" role="status">{feedbackSuccess}</p>}
-                    <button className="service-submit-button" type="submit" disabled={submittingFeedback || feedbackMessage.trim().length < 3}>
-                      {submittingFeedback ? 'Submitting…' : 'Submit feedback'}
-                    </button>
-                  </form>
-                ) : (
-                  <button
-                    className="service-submit-button"
-                    type="button"
-                    onClick={() => navigate('/login', { state: { from: location } })}
-                  >
-                    Sign in to share feedback
-                  </button>
-                )}
-              </section>
-
-              <section className="community-feed" id="community-feed" aria-labelledby="community-feed-title">
-                <div className="community-feed-heading">
+              <section className="community-feed" id="community-feed" aria-labelledby={feedItems.length ? 'community-feed-title' : undefined}>
+                {feedItems.length > 0 ? <div className="community-feed-heading">
                   <div>
                     <p>Community wall</p>
                     <h2 id="community-feed-title">Latest updates</h2>
                   </div>
                   <span>{feedItems.length} post{feedItems.length === 1 ? '' : 's'}</span>
-                </div>
-                <div className="community-post-list">
+                </div> : null}
+                <div className={`community-post-list${feedItems.length ? '' : ' community-post-list--empty'}`}>
                   {feedItems.map((item) => {
                     const isEvent = item.feedType === 'event'
                     const postDate = item.publishedAt ?? item.startsAt
@@ -285,7 +239,52 @@ function CommunityPage() {
               </section>
             </div>
 
-            <aside className="community-sidebar" aria-label="Upcoming events and community resources">
+            <aside className="community-sidebar" aria-label="Community feedback, upcoming events and resources">
+              <section className="community-feedback-card" id="community-feedback" aria-labelledby="community-feedback-title">
+                <div>
+                  <p>Have a thought?</p>
+                  <h2 id="community-feedback-title">Share a suggestion or praise</h2>
+                  <span>Your feedback helps the community improve.</span>
+                </div>
+                {user ? (
+                  <form className="community-feedback-form" onSubmit={submitFeedback}>
+                    <label>
+                      Feedback type
+                      <select value={feedbackType} onChange={(event) => setFeedbackType(event.target.value)}>
+                        <option value="SUGGESTION">Suggestion</option>
+                        <option value="PRAISE">Praise</option>
+                      </select>
+                    </label>
+                    <label>
+                      Message
+                      <textarea
+                        value={feedbackMessage}
+                        onChange={(event) => setFeedbackMessage(event.target.value)}
+                        minLength={3}
+                        maxLength={2000}
+                        rows={4}
+                        placeholder="Write your suggestion or praise…"
+                        required
+                      />
+                      <span className="community-feedback-count">{feedbackMessage.length}/2000</span>
+                    </label>
+                    {feedbackError && <p className="community-feedback-status community-feedback-status--error" role="alert">{feedbackError}</p>}
+                    {feedbackSuccess && <p className="community-feedback-status" role="status">{feedbackSuccess}</p>}
+                    <button className="service-submit-button" type="submit" disabled={submittingFeedback || feedbackMessage.trim().length < 3}>
+                      {submittingFeedback ? 'Submitting…' : 'Submit feedback'}
+                    </button>
+                  </form>
+                ) : (
+                  <button
+                    className="service-submit-button"
+                    type="button"
+                    onClick={() => navigate('/login', { state: { from: location } })}
+                  >
+                    Sign in to share feedback
+                  </button>
+                )}
+              </section>
+
               <section className="community-side-card" aria-labelledby="community-upcoming-title">
                 <div className="community-side-heading">
                   <div>
