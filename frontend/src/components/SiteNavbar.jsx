@@ -12,8 +12,8 @@ const NAV_ITEMS = [
   { label: 'Home', to: '/' },
   { label: 'Tracking', to: '/tracking' },
   { label: 'Services', to: '/services' },
-  { label: 'Community', to: '/community' },
   { label: 'Reports', to: '/reports' },
+  { label: 'Community', to: '/community' },
   { label: 'About', to: '/about' },
 ]
 

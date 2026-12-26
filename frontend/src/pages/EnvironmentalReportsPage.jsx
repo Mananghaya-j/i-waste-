@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import ServicePageLayout, { FileUpload, ServiceSuccess } from '../layouts/ServicePageLayout.jsx'
+import ReportTypePicker from '../components/ReportTypePicker.jsx'
+import ReportsHero from '../components/ReportsHero.jsx'
 import { createEnvironmentalReport } from '../services/api.js'
 
 const EMPTY_FORM = {
@@ -7,16 +9,20 @@ const EMPTY_FORM = {
   fullName: '',
   contactNumber: '',
   email: '',
-  type: 'ILLEGAL_DUMPING',
+  type: '',
   location: '',
   description: '',
   photo: null,
 }
 
-const REPORT_TYPES = [
-  ['ILLEGAL_DUMPING', 'Illegal waste dumping'],
-  ['MISSED_COLLECTION', 'Missed garbage collection'],
-]
+const REPORTS_STYLES = `
+.service-app .service-main { width: 100%; max-width: none; padding: 0 0 3.5em; }
+.service-app .service-page-content { width: 100%; }
+.reports-content { width: min(1120px, calc(100% - 48px)); margin: 32px auto 0; }
+.environmental-report-form { padding: 1.375em; border: 1px solid #d5e6ce; border-radius: 16px; background: rgba(255, 255, 255, .94); box-shadow: 0 7px 22px rgba(39, 93, 45, .08); }
+#report-form { scroll-margin-top: 24px; }
+@media (max-width: 600px) { .reports-content { width: calc(100% - 24px); margin-top: 22px; } }
+`
 
 export default function EnvironmentalReportsPage() {
   const [form, setForm] = useState(EMPTY_FORM)
@@ -59,12 +65,10 @@ export default function EnvironmentalReportsPage() {
   }
 
   return (
-    <ServicePageLayout
-      module="COMPLAINTS & ENVIRONMENTAL REPORTS"
-      title="Report an environmental concern"
-      description="Report illegal dumping or a missed garbage collection. Your report receives a reference number for status tracking."
-      showModuleTabs={false}
-    >
+    <ServicePageLayout hub>
+      <style>{REPORTS_STYLES}</style>
+      <ReportsHero />
+      <div className="reports-content">
       {request ? (
         <ServiceSuccess
           request={request}
@@ -73,30 +77,22 @@ export default function EnvironmentalReportsPage() {
           onReset={reset}
         />
       ) : (
-        <form className="service-form-card service-form" onSubmit={submit} noValidate>
-          <div className="service-form-heading">
-            <div><p className="service-overline">COMPLAINTS &amp; ENVIRONMENTAL REPORTS</p><h2>Tell us what happened</h2></div>
-            <span className="required-note"><i>*</i> Required fields</span>
-          </div>
-
+        <>
+          <ReportTypePicker value={form.type} onChange={(type) => setForm((current) => ({ ...current, type }))} />
+          <div id="report-form">
+          {form.type ? <form className="service-form-card service-form environmental-report-form" onSubmit={submit} noValidate>
           <section className="service-form-section" aria-labelledby="environmental-type-title">
             <div className="service-section-heading">
-              <span>01</span><div><h3 id="environmental-type-title">Report type and location</h3><p>Choose the concern and provide its exact location.</p></div>
+              <span>01</span><div><h3 id="environmental-type-title">{form.type === 'MISSED_COLLECTION' ? 'Collection location and date' : 'Dumping location and details'}</h3><p>{form.type === 'MISSED_COLLECTION' ? 'Tell us which street was missed and when collection was expected.' : 'Provide the exact location and describe what happened.'}</p></div>
             </div>
             <div className="service-fields-grid">
-              <label className="service-field">
-                <span>Report type <i>Required</i></span>
-                <select name="type" value={form.type} onChange={updateField}>
-                  {REPORT_TYPES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
-              </label>
               <label className="service-field service-field--full">
-                <span>Incident location <i>Required</i></span>
+                <span>{form.type === 'MISSED_COLLECTION' ? 'Street or location' : 'Incident location'} <i>Required</i></span>
                 <textarea name="location" rows={2} maxLength={300} value={form.location} onChange={updateField} required placeholder="Street, landmark, barangay" />
               </label>
               <label className="service-field service-field--full">
                 <span>Description <i>Required</i></span>
-                <textarea name="description" rows={4} maxLength={1500} value={form.description} onChange={updateField} required placeholder="Describe the dumping or missed collection, including when it occurred." />
+                <textarea name="description" rows={4} maxLength={1500} value={form.description} onChange={updateField} required placeholder={form.type === 'MISSED_COLLECTION' ? 'Describe when collection was expected and what was missed.' : 'Describe the illegal dumping and when you noticed it.'} />
               </label>
             </div>
           </section>
@@ -149,8 +145,11 @@ export default function EnvironmentalReportsPage() {
             <p>A reference number is generated after the report is saved.</p>
             <button className="service-submit-button" type="submit" disabled={submitting}>{submitting ? 'Submitting report…' : 'Submit environmental report'}</button>
           </div>
-        </form>
+          </form> : null}
+          </div>
+        </>
       )}
+      </div>
     </ServicePageLayout>
   )
 }

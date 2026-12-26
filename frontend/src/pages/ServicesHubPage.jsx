@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import ServicePageLayout from '../layouts/ServicePageLayout.jsx'
+import { useAuth } from '../hooks/useAuth.js'
 import managementLogo from '../assets/managementLogo.jpg'
 
 const SERVICES = [
@@ -20,7 +21,7 @@ const SERVICES = [
     title: 'Tree cutting & pruning',
     description: 'Ask for a tree on your land to be trimmed or removed, or report a hazardous tree.',
     tags: ['Pruning', 'Cutting', 'Hazard report'],
-    needs: 'Location and photo; DENR document may be requested for private-land work',
+    needs: 'Location and photo',
   },
   {
     id: 'waterway',
@@ -120,19 +121,19 @@ const HUB_STYLES = `
 .sv-request-heading { display: flex; align-items: end; justify-content: space-between; gap: 16px; margin-bottom: 18px; }
 .sv-request-heading h2 { margin: 0; color: #10281c; font-size: clamp(1.375rem, 3vw, 1.875rem); line-height: 1.2; }
 .sv-request-heading > span { color: #4f6157; font-size: 0.875rem; }
-.sv-hub-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px; }
-.sv-card { display: flex; flex-direction: column; gap: 18px; padding: 1.75em; border: 1px solid #dce8e0; border-radius: 20px; background: #fff; color: #10281c; text-decoration: none; transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
+.sv-hub-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.sv-card { display: flex; flex-direction: column; gap: 14px; padding: 1.75em; border: 1px solid #dce8e0; border-radius: 20px; background: #fff; color: #10281c; text-decoration: none; transition: border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
 .sv-card:hover { border-color: #83bd78; box-shadow: 0 10px 24px rgba(15, 90, 60, .12); transform: translateY(-2px); }
 .sv-card:focus-visible { outline: 3px solid #1f9d63; outline-offset: 2px; }
-.sv-card-icon { display: grid; place-items: center; width: 60px; height: 60px; border-radius: 16px; background: #e0f1e6; color: #0f5a3c; }
+.sv-card-icon { display: grid; place-items: center; width: 32px; height: 36px; color: #38a94f; }
 .sv-card h2 { margin: 0 0 6px; font-size: 1.375rem; line-height: 1.25; }
 .sv-card p { margin: 0; color: #4f6157; font-size: 0.9375rem; line-height: 1.5; }
 .sv-tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .sv-tags li { padding: 0.3125em 0.75em; border-radius: 999px; background: #e0f1e6; color: #0f5a3c; font-size: 0.8125rem; font-weight: 600; }
-.sv-card-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-top: auto; padding-top: 1em; border-top: 1px solid #dce8e0; }
-.sv-card-needs { color: #4f6157; font-size: 0.8125rem; line-height: 1.4; }
+.sv-card-foot { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 4px; padding-top: 1.25em; border-top: 1px solid #dce8e0; }
+.sv-card-needs { color: #4f6157; font-size: 0.875rem; line-height: 1.4; }
 .sv-card-needs b { color: #10281c; }
-.sv-card-go { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 40px; padding: 0 1em; border-radius: 999px; background: #0f5a3c; color: #fff; font-size: 0.875rem; font-weight: 600; }
+.sv-card-go { display: inline-flex; flex: none; align-items: center; gap: 8px; min-height: 48px; padding: 0 1.5em; border-radius: 999px; background: #0f5a3c; color: #fff; font-size: 1rem; font-weight: 600; }
 @media (max-width: 860px) { .sv-hub-grid { grid-template-columns: 1fr; } }
 @media (max-width: 820px) { .sv-hero-art { opacity: .55; } .sv-hero-inner { padding: 2.5em 1em; } }
 @media (max-width: 1180px) { .sv-process, .sv-track, .sv-request-list { margin-inline: 16px; } }
@@ -217,6 +218,8 @@ function HeroArt() {
 
 export default function ServicesHubPage() {
   const navigate = useNavigate()
+  const location = useLocation()
+  const { user } = useAuth()
   const [reference, setReference] = useState('')
 
   function openTracking(event) {
@@ -268,7 +271,22 @@ export default function ServicesHubPage() {
         </div>
         <div className="sv-hub-grid">
           {SERVICES.map((service) => (
-            <Link key={service.id} to={service.to} className="sv-card" aria-label={`${service.title}. ${service.description}`}>
+            <Link
+              key={service.id}
+              to={service.to}
+              className="sv-card"
+              aria-label={`${service.title}. ${service.description}`}
+              onClick={(event) => {
+                if (user) return
+                event.preventDefault()
+                navigate('/login', {
+                  state: {
+                    backgroundLocation: location,
+                    from: { pathname: service.to },
+                  },
+                })
+              }}
+            >
               <span className="sv-card-icon"><ServiceIcon name={service.icon} /></span>
               <div>
                 <h2>{service.title}</h2>
@@ -278,7 +296,7 @@ export default function ServicesHubPage() {
                 {service.tags.map((tag) => <li key={tag}>{tag}</li>)}
               </ul>
               <div className="sv-card-foot">
-                <span className="sv-card-needs"><b>You&apos;ll need:</b> {service.needs}</span>
+                <span className="sv-card-needs">Needs: {service.needs}</span>
                 <span className="sv-card-go">Start request <ServiceIcon name="arrow" size={16} /></span>
               </div>
             </Link>

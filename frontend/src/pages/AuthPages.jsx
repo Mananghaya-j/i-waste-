@@ -161,6 +161,12 @@ function AuthShell({
             </Link>
           )}
         </div>
+        {aside.guestPath && (
+          <div className="auth-guest-option">
+            <p className="auth-guest-prompt">Want to continue without signing in?</p>
+            <Link className="auth-aside-link auth-guest-link" to={aside.guestPath}>Continue as guest <ArrowIcon /></Link>
+          </div>
+        )}
         <AuthArt />
       </aside>
     </section>
@@ -200,6 +206,9 @@ function LoginForm({ modal = false }) {
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const modalLinkState = overlayState(location)
+  const guestRequestPath = ['/pickup', '/tree', '/waterway', '/recyclables'].includes(location.state?.from?.pathname)
+    ? location.state.from.pathname
+    : null
 
   function closeModal() {
     const destination = location.state?.backgroundLocation || roleHome(user?.role)
@@ -223,9 +232,10 @@ function LoginForm({ modal = false }) {
   }
 
   const aside = {
-        title: 'New to i-WASTE? Join your community.',
-        text: 'Request pickups, report issues, and sell recyclables, all in one place for Barangay Bagong Silangan.',
-      }
+    title: 'New to i-WASTE? Join your community.',
+    text: 'Request pickups, report issues, and sell recyclables, all in one place for Barangay Bagong Silangan.',
+    guestPath: guestRequestPath,
+  }
 
   return (
     <AuthShell

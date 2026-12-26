@@ -16,6 +16,7 @@ import {
 } from '../utils/tracking.js'
 import ModalDialog from '../components/ModalDialog.jsx'
 import AppStartupLoader from '../components/AppStartupLoader.jsx'
+import TrackingHero from '../components/TrackingHero.jsx'
 
 const STATUSES = [
   ['ACTIVE', 'Active'],
@@ -236,7 +237,14 @@ const TRACKING_STYLES = `
 .t2-route-option span { display: grid; gap: 4px; }
 .t2-route-option strong { font-size: 0.8125rem; }
 .t2-route-option small { color: var(--t2-muted); font-size: 0.6875rem; }
-.t2-live-map-card { gap: 14px; }
+.t2-live-map-card { gap: 14px; scroll-margin-top: 24px; }
+.rv { display: grid; gap: 20px; }
+.rv-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.rv .t2-card h2 { font-size: 1.375rem; }
+.rv-toolbar { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 14px; border-radius: 14px; background: var(--t2-bg); }
+.rv-field { display: grid; gap: 6px; flex: 1 1 280px; font-size: .8125rem; font-weight: 600; }
+.rv-field .t2-route-dropdown { width: 100%; }
+.rv .t2-live-map-window, .rv .t2-live-map-window .route-map-shell, .rv .t2-live-map-window .route-map { min-height: 460px; }
 .t2-live-map-window { min-height: 520px; overflow: hidden; border: 1px solid var(--t2-line); border-radius: 13px; }
 .t2-live-map-window .route-map-shell, .t2-live-map-window .route-map { height: 100%; min-height: 520px; }
 .t2-live-indicator { display: inline-flex; align-items: center; gap: 7px; color: var(--t2-muted); font-size: 0.75rem; white-space: nowrap; }
@@ -342,7 +350,7 @@ const TRACKING_STYLES = `
 .tracking-layout--full { align-items: start; }
 .t2-tab:focus-visible, .t2-chip:focus-visible, .t2-btn:focus-visible, .t2-link:focus-visible { outline: 3px solid #1f9d63; outline-offset: 2px; }
 @media (max-width: 1100px) { .t2-grid { grid-template-columns: 1fr; } .t2-tiles { grid-template-columns: 1fr 1fr; } }
-@media (max-width: 640px) { .t2-form, .t2-details, .t2-meta, .t2-manual-position { grid-template-columns: 1fr; } .t2-tiles { grid-template-columns: 1fr; } .t2-live-map-window, .t2-live-map-window .route-map-shell, .t2-live-map-window .route-map { min-height: 360px; } }
+@media (max-width: 640px) { .t2-form, .t2-details, .t2-meta, .t2-manual-position { grid-template-columns: 1fr; } .t2-tiles { grid-template-columns: 1fr; } .t2-live-map-window, .t2-live-map-window .route-map-shell, .t2-live-map-window .route-map { min-height: 360px; } .rv-toolbar .t2-btn { width: 100%; } .rv .t2-live-map-window, .rv .t2-live-map-window .route-map-shell, .rv .t2-live-map-window .route-map { min-height: 360px; } }
 `
 
 /* --------------------------- small pieces --------------------------- */
@@ -476,71 +484,53 @@ function ResidentView({
   }
 
   return (
-    <div className="t2-route-tracking">
-      <section className="t2-card t2-route-picker" aria-labelledby="route-picker-title">
-        <div className="t2-route-picker-heading">
-          <div>
-            <h2 id="route-picker-title">Routes to track</h2>
-            <p className="t2-sub">Show your location to select the closest mapped route, or choose routes manually.</p>
-          </div>
-        </div>
-        {routes.length ? (
-          <details ref={routeDropdownRef} className="t2-route-dropdown">
-            <summary>
-              {!selectedRouteIds.length
-                ? 'Choose routes to track'
-                : selectedRouteIds.length === routes.length
-                ? `All ${routes.length} routes selected`
-                : `${selectedRouteIds.length} of ${routes.length} routes selected`}
-            </summary>
-            <div className="t2-route-dropdown-menu">
-              <div className="t2-route-dropdown-actions">
-                <button type="button" className="t2-link" onClick={() => selectRoutes(onSelectAllRoutes)}>Select all</button>
-                <button type="button" className="t2-link" onClick={() => selectRoutes(onClearRoutes)} disabled={!selectedRouteIds.length}>Clear</button>
-              </div>
-              <div className="t2-route-options">
-                {routes.map((route) => {
-                  const truckCount = activeTickets.filter((ticket) => ticket.routeId === route.id).length
-                  return (
-                    <label key={route.id} className="t2-route-option">
-                      <input
-                        type="checkbox"
-                        checked={selectedRouteIds.includes(route.id)}
-                        onChange={() => toggleRoute(route.id)}
-                      />
-                      <span><strong>{route.name}</strong><small>{truckCount ? `${truckCount} truck${truckCount === 1 ? '' : 's'} currently in route` : 'No active truck on this route'}</small></span>
-                    </label>
-                  )
-                })}
-              </div>
-            </div>
-          </details>
-        ) : <p className="t2-sub">No routes have been added to the database yet.</p>}
-      </section>
-
-      <section className="t2-card t2-live-map-card" aria-labelledby="live-map-title">
-        <div className="t2-route-picker-heading">
+    <div className="t2-route-tracking rv">
+      <section id="live-collection-map" className="t2-card t2-live-map-card" aria-labelledby="live-map-title">
+        <div className="rv-head">
           <div>
             <h2 id="live-map-title">Live collection map</h2>
-            <p className="t2-sub">
+            <p className="t2-sub" role="status">
               {mapTrucks.length
-                ? 'Truck icons show live positions shared by assigned Guides.'
+                ? 'Truck icons show live positions.'
                 : selectedRoutes.length
                   ? liveGuideError
-                    ? 'Live Guide GPS is temporarily unavailable.'
-                    : 'No live Guide GPS is available for these routes. A truck icon will appear when a Guide starts sharing.'
-                  : 'Choose routes above to show route lines and any live Guide positions.'}
+                    ? 'Live truck location is temporarily unavailable.'
+                    : 'No truck is sharing its location on these routes right now.'
+                  : routes.length
+                    ? 'Choose a route, or show your location to find the closest one.'
+                    : 'No collection routes are available yet. Please check back later.'}
             </p>
           </div>
-          <div className="t2-actions">
-            <button type="button" className="t2-btn t2-btn--solid" onClick={onShowLocation} disabled={locating}>
-              {locating ? 'Locating…' : userLocation ? 'Refresh my location' : 'Show my location'}
-            </button>
-            {userLocation && <button type="button" className="t2-btn" onClick={onClearLocation}>Clear location</button>}
-            <span className="t2-live-indicator"><i /> Guide positions refresh every 5 seconds</span>
-          </div>
+          {routes.length > 0 && <span className="t2-live-indicator"><i /> Updates every 5 seconds</span>}
         </div>
-        <p className="t2-sub">Your device location is requested only when you tap and stays on this device for this map view.</p>
+
+        <div className="rv-toolbar">
+          {routes.length > 0 && <div className="rv-field">
+            <span>Route</span>
+            <details ref={routeDropdownRef} className="t2-route-dropdown">
+              <summary>{selectedRouteIds.length ? `${selectedRouteIds.length} of ${routes.length} routes selected` : 'Choose routes to track'}</summary>
+              <div className="t2-route-dropdown-menu">
+                <div className="t2-route-dropdown-actions">
+                  <button type="button" className="t2-link" onClick={() => selectRoutes(onSelectAllRoutes)}>Select all</button>
+                  <button type="button" className="t2-link" onClick={() => selectRoutes(onClearRoutes)} disabled={!selectedRouteIds.length}>Clear</button>
+                </div>
+                <div className="t2-route-options">
+                  {routes.map((route) => {
+                    const count = activeTickets.filter((ticket) => ticket.routeId === route.id).length
+                    return <label key={route.id} className="t2-route-option">
+                      <input type="checkbox" checked={selectedRouteIds.includes(route.id)} onChange={() => toggleRoute(route.id)} />
+                      <span><strong>{route.name}</strong><small>{count ? `${count} truck${count === 1 ? '' : 's'} in route` : 'No active truck'}</small></span>
+                    </label>
+                  })}
+                </div>
+              </div>
+            </details>
+          </div>}
+          <button type="button" className="t2-btn t2-btn--solid" onClick={onShowLocation} disabled={locating}>
+            {locating ? 'Locating…' : userLocation ? 'Refresh my location' : 'Show my location'}
+          </button>
+          {userLocation && <button type="button" className="t2-btn" onClick={onClearLocation}>Clear location</button>}
+        </div>
         {locationError && <p className="t2-msg t2-msg--error" role="alert">{locationError}</p>}
         <div className="t2-live-map-window">
           <RouteMap
@@ -551,15 +541,10 @@ function ResidentView({
             onRequestUserLocation={onShowLocation}
           />
         </div>
-        {!selectedRoutes.some((route) =>
-          route.streets.some((street) => Array.isArray(street.position)) ||
-          activeTickets.some((ticket) => ticket.routeId === route.id && Number.isFinite(ticket.latitude) && Number.isFinite(ticket.longitude)),
-        ) && (
-          <p className="t2-sub">Map coordinates are not available for the selected routes. Route details and recorded times are shown below.</p>
-        )}
+        <p className="t2-sub">Your location is requested only when you tap, and stays on this device.</p>
       </section>
 
-      <section className="t2-route-details" aria-label="Route and truck details">
+      {selectedRoutes.length > 0 && <section className="t2-route-details" aria-label="Route and truck details">
         {selectedRoutes.map((route) => {
           const routeTickets = activeTickets.filter((ticket) => ticket.routeId === route.id)
           return (
@@ -569,7 +554,7 @@ function ResidentView({
                 <span className={`t2-pill ${routeTickets.length ? '' : 't2-pill--Idle'}`}>{routeTickets.length ? 'Active' : 'Not dispatched'}</span>
               </header>
               {!routeTickets.length
-                ? <p className="t2-sub">There is no active trip for this route. Dispatch and checkpoint times will appear here when the route starts.</p>
+                ? <p className="t2-sub">No active trip. Times will appear when the truck starts this route.</p>
                 : routeTickets.map((ticket) => (
                       <ActiveTripDetails
                         key={ticket.id}
@@ -582,8 +567,7 @@ function ResidentView({
             </article>
           )
         })}
-        {!selectedRouteIds.length && <p className="t2-msg">Show your location to select the closest mapped route, or choose a route above.</p>}
-      </section>
+      </section>}
     </div>
   )
 }
@@ -1340,6 +1324,11 @@ export default function TrackingPage() {
     }
   }, [routes])
 
+  const showLocationAndScrollToMap = useCallback(() => {
+    document.getElementById('live-collection-map')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    showDeviceLocation()
+  }, [showDeviceLocation])
+
   async function handleScan(raw) {
     const { data } = await authenticatedRequest(`/trucks/qr/${encodeURIComponent(raw.trim())}`)
     const truck = trucks.find((item) => item.id === data.id)
@@ -1418,12 +1407,15 @@ export default function TrackingPage() {
     <div className="tracking-app">
       <style>{TRACKING_STYLES}</style>
       <SiteNavbar />
+      {!isAdmin && <TrackingHero onShowLocation={showLocationAndScrollToMap} />}
       <main className="tracking-main">
-        <header className="tracking-heading">
-          <p className="tracking-eyebrow">GARBAGE TRUCK TRACKING</p>
-          <h1>Waste collection tracking</h1>
-          <p>See live truck positions when an assigned Guide shares GPS, plus admin-recorded route stops and collection progress.</p>
-        </header>
+        {isAdmin ? (
+          <header className="tracking-heading">
+            <p className="tracking-eyebrow">GARBAGE TRUCK TRACKING</p>
+            <h1>Waste collection tracking</h1>
+            <p>See live truck positions when an assigned Guide shares GPS, plus admin-recorded route stops and collection progress.</p>
+          </header>
+        ) : null}
 
         {error && <p className="t2-msg t2-msg--error" role="alert">{error}</p>}
         {loading && <p className="t2-msg" role="status">Loading live truck and trip data…</p>}

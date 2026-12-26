@@ -8,6 +8,7 @@ import { useAuth } from '../hooks/useAuth.js'
 import { useGuideLiveLocations } from '../hooks/useGuideLiveLocations.js'
 import { liveTrackingSnapshot } from '../utils/tracking.js'
 import AppStartupLoader from '../components/AppStartupLoader.jsx'
+import HomeHero from '../components/HomeHero.jsx'
 
 // First action is the highlighted one in the design.
 const QUICK_ACTIONS = [
@@ -454,10 +455,10 @@ export default function Home() {
   const [dashboardLoading, setDashboardLoading] = useState(true)
   const [events, setEvents] = useState([])
   const [eventsLoading, setEventsLoading] = useState(true)
-  const [loadError, setLoadError] = useState('')
+  const [, setLoadError] = useState('')
   const [liveTracking, setLiveTracking] = useState(null)
   const [liveTrackingLoading, setLiveTrackingLoading] = useState(true)
-  const [liveTrackingError, setLiveTrackingError] = useState('')
+  const [, setLiveTrackingError] = useState('')
   const [joinedEvents, setJoinedEvents] = useState([])
   const [joiningEvent, setJoiningEvent] = useState('')
   const [eventError, setEventError] = useState('')
@@ -633,10 +634,10 @@ export default function Home() {
         </div>
       </SiteNavbar>
 
+      <HomeHero />
+
       <div className="dashboard-grid">
         <main className="dashboard-main v2-stack">
-          {(loadError || liveTrackingError) && <p className="dashboard-error" role="alert">Dashboard update failed: {loadError || liveTrackingError}</p>}
-
           {/* Tracker + route card */}
           <section className="v2-section" aria-label="Live tracking">
             <div className="v2-top">

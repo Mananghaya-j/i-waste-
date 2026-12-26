@@ -1732,7 +1732,7 @@
 .nav-link { color: #e7f3e8; }
 .nav-link:hover, .nav-link--active { color: #0f6b3e; background: #fff; }
 .notification-button { color: #fff; }
-.dashboard-grid { width: min(1600px, 100%); padding-top: 1.375em; }
+.dashboard-grid { width: min(1600px, 100%); padding-top: 2em; }
 .site-header { min-height: 104px; background: #fff; box-shadow: 0 3px 12px rgba(20, 73, 44, .08); }
 .brand-image { height: 86px; }
 .nav-link { color: #315943; }
