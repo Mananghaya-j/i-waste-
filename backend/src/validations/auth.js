@@ -10,6 +10,19 @@ export const registerSchema = z.object({
 export const loginSchema = z.object({
   email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()),
   password: z.string().min(1).max(128),
+  mfaCode: z.string().trim().min(6).max(64).optional(),
+}).strict()
+
+export const adminMfaEnrollmentSchema = z.object({
+  password: z.string().min(1).max(128),
+}).strict()
+
+export const adminMfaCodeSchema = z.object({
+  code: z.string().trim().min(6).max(64),
+}).strict()
+
+export const disableAdminMfaSchema = adminMfaCodeSchema.extend({
+  password: z.string().min(1).max(128),
 }).strict()
 
 export const nativeRefreshTokenSchema = z.object({

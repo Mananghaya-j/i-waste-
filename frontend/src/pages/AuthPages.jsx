@@ -203,6 +203,8 @@ function LoginForm({ modal = false }) {
   const location = useLocation()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [mfaRequired, setMfaRequired] = useState(false)
+  const [mfaCode, setMfaCode] = useState('')
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const modalLinkState = overlayState(location)
@@ -222,7 +224,16 @@ function LoginForm({ modal = false }) {
     setError('')
     setSubmitting(true)
     try {
-      const session = await login({ email: email.trim(), password })
+      const session = await login({
+        email: email.trim(),
+        password,
+        ...(mfaRequired ? { mfaCode: mfaCode.trim() } : {}),
+      })
+      if (session?.mfaRequired) {
+        setMfaRequired(true)
+        setMfaCode('')
+        return
+      }
       navigate(roleHome(session.user.role) === '/' ? getReturnPath(location) : roleHome(session.user.role), { replace: true })
     } catch (loginError) {
       setError(loginError instanceof Error ? loginError.message : 'Unable to sign in.')
@@ -258,7 +269,12 @@ function LoginForm({ modal = false }) {
             name="email"
             autoComplete="email"
             value={email}
-            onChange={(event) => setEmail(event.target.value)}
+            onChange={(event) => {
+              setEmail(event.target.value)
+              setMfaRequired(false)
+              setMfaCode('')
+            }}
+            readOnly={mfaRequired}
             required
             maxLength={254}
           />
@@ -271,14 +287,35 @@ function LoginForm({ modal = false }) {
             name="password"
             autoComplete="current-password"
             value={password}
-            onChange={(event) => setPassword(event.target.value)}
+            onChange={(event) => {
+              setPassword(event.target.value)
+              setMfaRequired(false)
+              setMfaCode('')
+            }}
+            readOnly={mfaRequired}
             required
             maxLength={128}
           />
         </div>
+        {mfaRequired && <div className="auth-field">
+          <label htmlFor="login-mfa-code">Authenticator or recovery code</label>
+          <input
+            id="login-mfa-code"
+            name="mfaCode"
+            type="text"
+            autoComplete="one-time-code"
+            inputMode="numeric"
+            value={mfaCode}
+            onChange={(event) => setMfaCode(event.target.value)}
+            required
+            maxLength={64}
+            autoFocus
+          />
+          <small>Enter the current code from your authenticator app or one unused recovery code.</small>
+        </div>}
         {error && <p className="auth-error" role="alert">{error}</p>}
         <button type="submit" className="auth-submit" disabled={submitting || status === 'loading'}>
-          {submitting ? 'Signing in…' : <>Sign in <ArrowIcon /></>}
+          {submitting ? 'Signing in…' : <>{mfaRequired ? 'Verify and sign in' : 'Sign in'} <ArrowIcon /></>}
         </button>
       </form>
     </AuthShell>

@@ -19,7 +19,7 @@ The backend is a separate Node.js and PostgreSQL service. For production, use TL
 
 ## Test on a phone
 
-Use the deployed HTTPS site or expose a production preview over a secure HTTPS tunnel. Set `VITE_PUBLIC_URL` before building if the install widget's QR code should point to a different public origin. A phone cannot access a development server through its own `localhost`; use the computer's reachable HTTPS origin.
+Use the deployed HTTPS site or expose a preview over a secure HTTPS tunnel. Production QR codes use the website's origin; set `VITE_PUBLIC_URL` only for local or tunnel testing. A phone cannot access a development server through its own `localhost`; use the computer's reachable HTTPS origin.
 
 Open the site on the phone and scan the install widget's website QR code. The device must be able to reach both the frontend and configured API.
 
@@ -27,8 +27,9 @@ For a local Wi-Fi demo, set `VITE_PUBLIC_URL=http://<computer-LAN-IP>:5173` in t
 
 ## Android packaging
 
-- Generate and sign the Android APK from the deployed HTTPS origin with a PWA packaging tool. Set `VITE_APP_DOWNLOAD_URL` to the direct HTTPS APK URL before building.
-- To serve the APK from the same site, place it at `public/downloads/i-waste.apk` and set `VITE_APP_DOWNLOAD_URL=/downloads/i-waste.apk`. Configure the chosen host to serve APK files as downloads with `Content-Disposition: attachment` and `Content-Type: application/vnd.android.package-archive`.
-- The website QR opens the app; the APK QR downloads the APK. For tunnel testing, set `VITE_PUBLIC_URL` to the tunnel origin so relative links and QR codes use the public host.
+- Build the existing Capacitor Android app with `npm run mobile:sync`, then run `.\gradlew.bat assembleRelease` from `android`. Mobile builds use `https://i-waste.org/api` by default and reject a different API base URL.
+- Configure release signing with `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` in the build environment or CI secret store. Keep the keystore and credentials private; retain the same keystore for future app updates.
+- Place the signed APK at `public/downloads/i-WASTE.apk`. The website's install panel provides the direct download link and QR code; `public/_headers` sets the APK MIME type and attachment disposition. Production defaults to `https://i-waste.org/downloads/i-WASTE.apk`; set `VITE_APP_DOWNLOAD_URL` only to override it.
+- The website QR opens the site; the APK QR downloads the APK. For tunnel testing, set `VITE_PUBLIC_URL` to the tunnel origin during development.
 - For an Android Trusted Web Activity, replace the placeholders in `public/.well-known/assetlinks.json` with the exact Android application ID and signing-certificate SHA-256 fingerprint, then publish and verify that file on the same HTTPS origin.
 - iOS distribution uses Apple signing and provisioning; it does not use `assetlinks.json`.

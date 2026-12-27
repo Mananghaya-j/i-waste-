@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import ModalDialog from '../components/ModalDialog.jsx'
+import AdminMfaSettings from '../components/AdminMfaSettings.jsx'
 import SiteNavbar from '../components/SiteNavbar.jsx'
 import { authenticatedDownload, authenticatedRequest, authenticatedUpload } from '../services/authApi.js'
 import { useAuth } from '../hooks/useAuth.js'
@@ -239,6 +240,7 @@ export default function ProfilePage({ modal = false }) {
                   <button className="profile-button" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save profile'}</button>
                 </form>
               </section>
+              {['ADMIN', 'SUPER_ADMIN'].includes(user.role) && <AdminMfaSettings />}
             </div>
           )}
         </section>

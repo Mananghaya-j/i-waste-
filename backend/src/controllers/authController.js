@@ -1,4 +1,5 @@
 import * as authService from '../services/authService.js'
+import * as adminMfaService from '../services/adminMfaService.js'
 
 export async function register(req, res) {
   res.status(201).json(await authService.register(req.body, req))
@@ -51,6 +52,25 @@ export async function verifyEmail(req, res) {
 
 export async function getProfile(req, res) {
   res.json({ data: await authService.getProfile(req.user.id) })
+}
+
+export async function getAdminMfaStatus(req, res) {
+  res.json({ data: await adminMfaService.getStatus(req.user) })
+}
+
+export async function beginAdminMfaEnrollment(req, res) {
+  res.set('Cache-Control', 'no-store')
+  res.json({ data: await adminMfaService.beginEnrollment(req.user, req.body.password, req) })
+}
+
+export async function confirmAdminMfaEnrollment(req, res) {
+  res.set('Cache-Control', 'no-store')
+  res.json({ data: await adminMfaService.confirmEnrollment(req.user, req.body.code, req) })
+}
+
+export async function disableAdminMfa(req, res) {
+  res.set('Cache-Control', 'no-store')
+  res.json({ data: await adminMfaService.disableMfa(req.user, req.body.password, req.body.code, req) })
 }
 
 export async function updateProfile(req, res) {

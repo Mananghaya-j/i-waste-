@@ -4,3 +4,7 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Strict-Transport-Security: max-age=31536000
   Permissions-Policy: geolocation=(self)
+
+/downloads/i-WASTE.apk
+  Content-Type: application/vnd.android.package-archive
+  Content-Disposition: attachment; filename="i-WASTE.apk"

@@ -1,7 +1,8 @@
 import { Capacitor } from '@capacitor/core'
 import { SecureStorage } from '@aparajita/capacitor-secure-storage'
 
-const configuredApiUrl = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL
+const configuredApiUrl = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL ||
+  (import.meta.env.MODE === 'mobile' ? 'https://i-waste.org/api' : undefined)
 const API_BASE_URL = (configuredApiUrl || '/api').replace(/\/+$/, '')
 const API_REQUEST_TIMEOUT_MS = 45000
 const isNativeApp = Capacitor.isNativePlatform()
@@ -107,6 +108,7 @@ async function request(
 
 export async function loginRequest(credentials) {
   const session = await request(isNativeApp ? '/auth/native/login' : '/auth/login', { body: credentials })
+  if (session?.mfaRequired) return session
   if (isNativeApp) {
     if (typeof session?.refreshToken !== 'string') {
       throw new Error('The native sign-in response did not include a refresh token.')

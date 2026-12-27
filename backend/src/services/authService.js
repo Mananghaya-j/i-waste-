@@ -9,6 +9,7 @@ import { randomToken } from '../utils/reference.js'
 import { writeAudit } from '../utils/audit.js'
 import { hasAccountLockout, isAccountLocked } from '../utils/authPolicy.js'
 import { persistFiles, removeFiles, uploadDirectory } from '../utils/attachments.js'
+import { consumeMfaCode } from './adminMfaService.js'
 
 const hashToken = (token) => createHash('sha256').update(token).digest('hex')
 const publicUser = ({ id, fullName, email, contactNumber, role, permissions = [], profilePhotoStorageKey, passwordChangeRequired = false }) => ({
@@ -119,6 +120,21 @@ export async function login(input, req, res, allowedRoles = null, native = false
       data: { actorId: user.id, action: 'ADMIN_LOGIN_ROLE_DENIED', entityType: 'User', entityId: user.id, ipAddress: req.ip },
     })
     throw new AppError(403, 'Administrative sign-in is required for this account.', 'ADMIN_LOGIN_REQUIRED')
+  }
+  if (user.mfaEnabledAt) {
+    if (!input.mfaCode) {
+      await prisma.auditLog.create({
+        data: { actorId: user.id, action: 'LOGIN_MFA_REQUIRED', entityType: 'User', entityId: user.id, ipAddress: req.ip },
+      })
+      return { mfaRequired: true }
+    }
+    if (!(await consumeMfaCode(user, input.mfaCode))) {
+      if (hasAccountLockout(user.role)) await recordFailedLogin(user, now)
+      await prisma.auditLog.create({
+        data: { actorId: user.id, action: 'LOGIN_MFA_FAILED', entityType: 'User', entityId: user.id, ipAddress: req.ip },
+      })
+      throw new AppError(401, 'Invalid email, password, or authenticator code.', 'INVALID_CREDENTIALS')
+    }
   }
   if (user.failedLoginAttempts || user.lockedUntil) {
     const unlocked = await prisma.user.updateMany({

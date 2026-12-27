@@ -3,6 +3,7 @@ const ALLOWED_ORIGINS = new Set([
   'https://i-waste.org',
   'https://www.i-waste.org',
   'https://i-waste.mananghaya-justine-01.workers.dev',
+  'http://localhost:5173'
 ])
 
 function corsHeaders(origin) {
@@ -47,6 +48,12 @@ function apiError(status, code, message, origin) {
 export default {
   async fetch(request, env) {
     const requestUrl = new URL(request.url)
+    if (requestUrl.protocol !== 'https:') {
+      requestUrl.protocol = 'https:'
+      requestUrl.port = ''
+      return Response.redirect(requestUrl, 308)
+    }
+
     const origin = request.headers.get('Origin')
 
     // Preserve existing frontend asset handling
@@ -59,9 +66,6 @@ export default {
       const cors = corsHeaders(origin)
       if (!cors) return new Response(null, { status: 403 })
 
-      const requested = request.headers.get('Access-Control-Request-Headers')
-      if (requested) cors['Access-Control-Allow-Headers'] = requested
-
       return new Response(null, { status: 204, headers: cors })
     }
 
@@ -73,7 +77,8 @@ export default {
         'The private API backend is not configured.',
         origin
       )
-    }
+    };
+
 
     // Preserve API paths and query parameters
     const backendPath =
@@ -91,7 +96,6 @@ export default {
     headers.set('X-Forwarded-Proto', 'https')
     // Present the call to the backend as same-origin so its origin allowlist
     // does not reject browser requests coming from the public site.
-    headers.set('Origin', backendUrl.origin)
 
     // Preserve HTTP method, body, and authentication headers
     const backendRequest = new Request(backendUrl, request)

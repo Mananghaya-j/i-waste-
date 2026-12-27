@@ -3,7 +3,8 @@ import { defineConfig, loadEnv } from 'vite'
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, '.', '')
-  const configuredApiUrl = env.VITE_API_URL || env.VITE_API_BASE_URL || '/api'
+  const configuredApiUrl = env.VITE_API_URL || env.VITE_API_BASE_URL ||
+    (mode === 'mobile' ? 'https://i-waste.org/api' : '/api')
 
   if (mode === 'production') {
     if (!env.VITE_API_URL && !env.VITE_API_BASE_URL) {
@@ -34,8 +35,13 @@ export default defineConfig(({ mode }) => {
     } catch {
       throw new Error('Mobile builds require VITE_API_URL to be an absolute HTTPS API URL.')
     }
-    if (mobileApiUrl.protocol !== 'https:') {
-      throw new Error('Mobile builds require VITE_API_URL to use HTTPS.')
+    if (mobileApiUrl.origin !== 'https://i-waste.org' ||
+      mobileApiUrl.username ||
+      mobileApiUrl.password ||
+      mobileApiUrl.pathname.replace(/\/+$/, '') !== '/api' ||
+      mobileApiUrl.search ||
+      mobileApiUrl.hash) {
+      throw new Error('Mobile builds must use https://i-waste.org/api.')
     }
   }
 

@@ -32,6 +32,14 @@
 .profile-tab:focus-visible { outline: 3px solid #1f9d63; outline-offset: 2px; }
 .profile-tab-panel { padding-top: 12px; }
 .profile-grid { display: grid; grid-template-columns: minmax(230px, .7fr) minmax(0, 1.3fr); gap: 18px; align-items: start; }
+.admin-mfa-card { grid-column: 1 / -1; }
+.admin-mfa-card > div > p, .admin-mfa-card .profile-form > p { margin: 0; color: #64796b; font-size: 0.8125rem; line-height: 1.5; }
+.admin-mfa-qr { width: 220px; max-width: 100%; height: auto; justify-self: start; image-rendering: pixelated; }
+.admin-mfa-recovery { padding: 1em; border: 1px solid #d6e2d9; border-radius: 12px; background: #f7faf8; }
+.admin-mfa-recovery h3 { margin: 0; font-size: .9375rem; }
+.admin-mfa-recovery p { color: #64796b; font-size: .75rem; line-height: 1.5; }
+.admin-mfa-recovery ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.admin-mfa-recovery li { padding: 8px; border-radius: 6px; background: #eaf5ed; font-family: monospace; text-align: center; }
 .profile-card { display: grid; gap: 16px; padding: 1.5em; border: 1px solid rgba(14, 86, 49, .12); border-radius: 18px; background: #fff; box-shadow: 0 10px 28px rgba(2, 45, 28, .06); }
 .profile-card h2 { margin: 0; font-size: 1.125rem; }
 .profile-card--identity { justify-items: center; text-align: center; }

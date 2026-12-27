@@ -12,16 +12,17 @@ Trip location normally comes from administrator trip-ticket/checkpoint events. W
 
 - `POST /auth/register` — create a resident; requires full name, email, and a 12+ character password. Email verification is currently optional and is not required for sign-in.
 - `POST /auth/guest` — describes guest-accessible public features; does not issue credentials.
-- `POST /auth/login` — shared resident and administrator email/password login; returns a short-lived access JWT and sets an HttpOnly refresh cookie. The frontend redirects to the appropriate portal based on account role.
+- `POST /auth/login` — shared resident and administrator email/password login; returns a short-lived access JWT and sets an HttpOnly refresh cookie. Administrators who enabled optional TOTP MFA first receive `{ "mfaRequired": true }`, then resubmit their credentials with `mfaCode`. The frontend redirects to the appropriate portal based on account role.
 - `POST /auth/admin/login` — legacy admin-only endpoint retained for compatibility; the frontend uses the shared `/auth/login` endpoint.
 - `POST /auth/refresh` — rotates the refresh token cookie and returns a new access JWT.
 - `POST /auth/logout` — revokes the refresh token and clears its cookie.
-- `POST /auth/native/login`, `/auth/native/refresh`, `/auth/native/logout` — native-app session endpoints. Native refresh tokens are returned only to the client for Keychain/Keystore storage, rotated on refresh, hashed in the database, and revoked on logout; native requests do not use browser cookies.
+- `POST /auth/native/login`, `/auth/native/refresh`, `/auth/native/logout` — native-app session endpoints. Native login uses the same optional `mfaCode` challenge. Native refresh tokens are returned only to the client for Keychain/Keystore storage, rotated on refresh, hashed in the database, and revoked on logout; native requests do not use browser cookies.
 - `POST /auth/email/verify` — consumes a single-use, expiring email verification token.
 - `POST /auth/password/change` — authenticated; body: `currentPassword`, `newPassword`.
 - `POST /auth/password/reset` — privacy-preserving reset preparation response. A mail provider must be configured before this can deliver a reset link; this endpoint never returns a reset token.
 - `GET /auth/profile`, `PATCH /auth/profile` — authenticated user's own name and contact details; email and role are read-only.
 - `GET /auth/profile/photo`, `PUT /auth/profile/photo` — authenticated user's private profile picture; JPG, PNG, or WebP, up to 5 MB.
+- `GET /auth/mfa/admin/status`, `POST /auth/mfa/admin/enroll`, `POST /auth/mfa/admin/confirm`, `POST /auth/mfa/admin/disable` — authenticated admin/super-admin-only optional TOTP enrollment and management. Enrollment requires `ADMIN_MFA_ENCRYPTION_KEY`; confirmation returns one-time recovery codes. The key is configured only in the Node backend secret store.
 - `GET /users/roles` — admin and super-admin paginated user list.
 - `PATCH /users/:id/role` — super-admin-only; set a non-super-admin account to `RESIDENT`, `ADMIN`, or `GUIDE`. Self-role changes and edits to super-admin accounts are rejected. A Guide cannot be demoted while assigned to an active trip. Role changes revoke the user's refresh sessions; demoting an admin also clears their truck assignments and report-investigator assignments.
 - `PATCH /users/:id/password` — super-admin-only; sets a temporary password for a resident, Guide, or admin account. The account must change it at next sign-in; existing access and refresh sessions are invalidated.

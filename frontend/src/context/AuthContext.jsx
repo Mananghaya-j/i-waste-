@@ -31,6 +31,7 @@ export function AuthProvider({ children }) {
 
   const login = useCallback(async (credentials) => {
     const session = await loginRequest(credentials)
+    if (session?.mfaRequired) return session
     applySession(session)
     return session
   }, [applySession])

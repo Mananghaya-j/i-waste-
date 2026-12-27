@@ -3,7 +3,7 @@ import QRCode from 'qrcode'
 import '../styles/installAppWidget.css'
 
 function getPublicAppUrl() {
-  const configuredUrl = import.meta.env.VITE_PUBLIC_URL?.trim()
+  const configuredUrl = import.meta.env.PROD ? '' : import.meta.env.VITE_PUBLIC_URL?.trim()
   const url = new URL(configuredUrl || window.location.origin)
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
     throw new Error('Set VITE_PUBLIC_URL to a valid public HTTP or HTTPS URL.')
@@ -12,10 +12,14 @@ function getPublicAppUrl() {
 }
 
 function getDownloadUrl() {
-  const configuredUrl = import.meta.env.VITE_APP_DOWNLOAD_URL?.trim()
+  const configuredUrl = import.meta.env.VITE_APP_DOWNLOAD_URL?.trim() ||
+    (import.meta.env.PROD ? 'https://i-waste.org/downloads/i-WASTE.apk' : '')
   if (!configuredUrl) return { url: '', error: '' }
   try {
-    const url = new URL(configuredUrl, import.meta.env.VITE_PUBLIC_URL || window.location.origin)
+    const publicOrigin = import.meta.env.PROD
+      ? window.location.origin
+      : import.meta.env.VITE_PUBLIC_URL || window.location.origin
+    const url = new URL(configuredUrl, publicOrigin)
     const isLocalhost = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
       && url.hostname === window.location.hostname
     if (url.protocol !== 'https:' && !(isLocalhost && url.protocol === 'http:')) {
@@ -139,7 +143,7 @@ export default function InstallAppWidget() {
               {qrCode
                 ? <img src={qrCode} alt="QR code to open the i-WASTE website" width="180" height="180" />
                 : !error && <span className="pwa-qr-loading" role="status">Preparing QR code…</span>}
-              <small>{publicUrl.url || import.meta.env.VITE_PUBLIC_URL || window.location.origin}</small>
+              <small>{publicUrl.url || window.location.origin}</small>
             </div>
             {downloadUrl && (
               <div className="pwa-qr pwa-qr--apk">

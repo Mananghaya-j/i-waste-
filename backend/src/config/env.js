@@ -11,6 +11,11 @@ const schema = z.object({
   CLIENT_URL: z.string().optional(),
   JWT_ACCESS_SECRET: z.string().min(32),
   JWT_ACCESS_TTL: z.string().default('15m'),
+  ADMIN_MFA_ENCRYPTION_KEY: z.string().optional().refine((value) => {
+    if (!value) return true
+    const key = Buffer.from(value, 'base64')
+    return key.length === 32 && key.toString('base64') === value
+  }, 'ADMIN_MFA_ENCRYPTION_KEY must be a base64-encoded 32-byte key'),
   REFRESH_TOKEN_DAYS: z.coerce.number().int().min(1).max(90).default(30),
   FRONTEND_ORIGINS: z.string().optional(),
   NATIVE_APP_ORIGINS: z.string().default('capacitor://localhost,https://localhost,http://localhost'),
