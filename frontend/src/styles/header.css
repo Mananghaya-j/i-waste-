@@ -31,7 +31,7 @@ header.site-header.site-header--scrolled .notification-button i { background: #f
 
   header.site-header .site-header-actions { gap: 18px; }
   header.site-header .site-admin-view-switch {
-    min-height: 42px; padding: 0 18px; border: 1.5px solid #0f6b3e;
+    width: 42px; min-height: 42px; padding: 0; border: 1.5px solid #0f6b3e;
     color: #0f6b3e; background: transparent; font-size: .875rem;
   }
 

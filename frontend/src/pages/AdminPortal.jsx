@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+﻿import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import FleetManagement from '../components/FleetManagement.jsx'
 import AdminDataTable from '../components/AdminDataTable.jsx'
@@ -150,7 +150,7 @@ function RequestTable({ requests, collection, onUpdate, canUpdateStatus, investi
                       const alreadyAssigned = selectedRequest.assignedPersonnel?.some(({ id }) => id === person.id)
                       return (
                         <option key={person.id} value={person.id} disabled={!person.isActive && !alreadyAssigned}>
-                          {person.fullName}{person.position ? ` · ${person.position}` : ''}{person.isActive ? '' : ' (inactive)'}
+                          {person.fullName}{person.position ? ` Â· ${person.position}` : ''}{person.isActive ? '' : ' (inactive)'}
                         </option>
                       )
                     })}
@@ -161,7 +161,7 @@ function RequestTable({ requests, collection, onUpdate, canUpdateStatus, investi
                   <label className="admin-personnel-field">Assigned truck
                     <select name="assignedTruckId" defaultValue={selectedRequest.assignedTruckId || ''}>
                       <option value="">No truck assigned</option>
-                      {trucks.map((truck) => <option key={truck.id} value={truck.id}>{truck.truckId} · {truck.plateNumber}</option>)}
+                      {trucks.map((truck) => <option key={truck.id} value={truck.id}>{truck.truckId} Â· {truck.plateNumber}</option>)}
                     </select>
                   </label>
                 )}
@@ -195,7 +195,7 @@ function RequestTable({ requests, collection, onUpdate, canUpdateStatus, investi
                 </label>
                 <div className="admin-request-dialog__actions">
                   <button className="admin-button admin-button--quiet-dark" type="button" onClick={() => setSelectedRequest(null)}>Cancel</button>
-                  <button className="admin-button" type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save updates'}</button>
+                  <button className="admin-button" type="submit" disabled={saving}>{saving ? 'Savingâ€¦' : 'Save updates'}</button>
                 </div>
               </form>
             ) : <p>{selectedRequest.status.replaceAll('_', ' ')}</p>}
@@ -215,6 +215,9 @@ function AdminPortal() {
   const [section, setSection] = useState('dashboard')
   const [navOpen, setNavOpen] = useState(false)
   const [collection, setCollection] = useState('all')
+  const [requestStatusFilter, setRequestStatusFilter] = useState('all')
+  const [requestDateFilter, setRequestDateFilter] = useState('')
+  const [requestFiltersOpen, setRequestFiltersOpen] = useState(false)
   const [page, setPage] = useState(1)
   const [tableRowsPerPage, setTableRowsPerPage] = useState(50)
   const [personnelOpen, setPersonnelOpen] = useState(false)
@@ -241,6 +244,10 @@ function AdminPortal() {
   const visibleSection = section
   const seenNotificationIds = useRef(new Set())
   const profileMenuRef = useRef(null)
+
+  useEffect(() => {
+    setRequestFiltersOpen(false)
+  }, [section])
 
   useEffect(() => {
     if (!profileMenuOpen) return undefined
@@ -391,11 +398,21 @@ function AdminPortal() {
 
   const refresh = useCallback(async () => {
     if (!user) return
+    const requestQuery = new URLSearchParams({ page: String(page), limit: String(tableRowsPerPage) })
+    const allRequestsQuery = new URLSearchParams({ page: '1', limit: '100' })
+    if (requestStatusFilter !== 'all') {
+      requestQuery.set('status', requestStatusFilter)
+      allRequestsQuery.set('status', requestStatusFilter)
+    }
+    if (requestDateFilter) {
+      requestQuery.set('date', requestDateFilter)
+      allRequestsQuery.set('date', requestDateFilter)
+    }
     const endpoints = {
       dashboard: '/dashboard/stats',
       schedule: '/dashboard/stats',
       fleet: '/dashboard/stats',
-      requests: collection === 'all' ? null : `/${collection}?page=${page}&limit=${tableRowsPerPage}`,
+      requests: collection === 'all' ? null : `/${collection}?${requestQuery}`,
       announcements: `/announcements/manage?page=${page}&limit=${tableRowsPerPage}`,
       users: `/users/roles?page=${page}&limit=${tableRowsPerPage}`,
     }
@@ -405,7 +422,7 @@ function AdminPortal() {
     try {
       const request = visibleSection === 'requests' && collection === 'all'
         ? Promise.all(serviceRequestCollections.map(([requestCollection]) =>
-            authenticatedRequest(`/${requestCollection}?page=1&limit=100`),
+            authenticatedRequest(`/${requestCollection}?${allRequestsQuery}`),
           ))
         : authenticatedRequest(endpoints[visibleSection])
       const investigatorRequest = visibleSection === 'requests' && ['environmental-reports', 'all'].includes(collection)
@@ -470,7 +487,7 @@ function AdminPortal() {
       setLoading(false)
       setStartupLoading(false)
     }
-  }, [collection, isAdministrator, page, tableRowsPerPage, user, visibleSection])
+  }, [collection, isAdministrator, page, requestDateFilter, requestStatusFilter, tableRowsPerPage, user, visibleSection])
 
   useEffect(() => {
     let active = true
@@ -484,13 +501,13 @@ function AdminPortal() {
     return () => window.clearInterval(timer)
   }, [refresh, visibleSection])
 
-  if (status === 'loading') return <main className="admin-loading">Checking administrator session…</main>
+  if (status === 'loading') return <main className="admin-loading">Checking administrator sessionâ€¦</main>
   if (!user) return <Navigate to="/login" replace state={{ from: location }} />
   if (user.role === 'GUIDE') return <Navigate to="/guide" replace />
   if (!['ADMIN', 'SUPER_ADMIN'].includes(user.role)) return <Navigate to="/" replace />
   if (user.role === 'ADMIN' && location.pathname.startsWith('/super-admin')) return <Navigate to="/admin" replace />
   if (superAdmin && location.pathname === '/admin') return <Navigate to="/super-admin" replace />
-  if (startupLoading) return <AppStartupLoader message="Loading administration data…" />
+  if (startupLoading) return <AppStartupLoader message="Loading administration dataâ€¦" />
 
   async function runAction(action, successMessage) {
     setError('')
@@ -595,11 +612,11 @@ function AdminPortal() {
   const visibleIncomingNotification = hasCurrentNotificationData ? incomingNotification : null
   const unreadNotificationCount = visibleNotifications.filter((item) => !item.readAt).length
   const notificationConnectionLabel = (hasCurrentNotificationData ? {
-    connecting: 'Connecting to live updates…',
+    connecting: 'Connecting to live updatesâ€¦',
     live: 'Live updates on',
-    reconnecting: 'Reconnecting to live updates…',
+    reconnecting: 'Reconnecting to live updatesâ€¦',
     unavailable: 'Live updates unavailable',
-  } : { connecting: 'Connecting to live updates…' })[notificationConnection]
+  } : { connecting: 'Connecting to live updatesâ€¦' })[notificationConnection]
   const selectSection = (key) => {
     setSection(key)
     setNavOpen(false)
@@ -641,12 +658,6 @@ function AdminPortal() {
           <div className="admin-header-title"><h1>Dashboard</h1></div>
         </div>
         <div className="admin-identity">
-          <time className="admin-live-clock" dateTime={liveNow.toISOString()}>
-            {new Intl.DateTimeFormat(undefined, {
-              weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
-              hour: 'numeric', minute: '2-digit',
-            }).format(liveNow).toUpperCase()}
-          </time>
           <div className="admin-notification-control">
             <button
               type="button"
@@ -686,6 +697,9 @@ function AdminPortal() {
               </section>
             )}
           </div>
+          <Link className="admin-view-switch" to="/" onClick={enterResidentView} aria-label="Resident view" title="Resident view">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z" /></svg>
+          </Link>
           <div className="admin-profile-menu-wrap" ref={profileMenuRef}>
             <button type="button" className="admin-profile-trigger" aria-haspopup="menu" aria-expanded={profileMenuOpen} aria-controls="admin-profile-menu" aria-label={`Account menu for ${user.fullName}`} onClick={() => setProfileMenuOpen((open) => !open)}>
               <span className="admin-profile-avatar" aria-hidden="true">
@@ -699,17 +713,16 @@ function AdminPortal() {
             {profileMenuOpen && <div className="admin-profile-menu" id="admin-profile-menu" role="menu">
               <div className="admin-profile-menu__identity"><strong>{user.fullName}</strong><span>{user.email}</span></div>
               <Link className="admin-profile-menu__item" role="menuitem" to="/profile" state={{ backgroundLocation: location }} onClick={() => setProfileMenuOpen(false)}>Profile</Link>
-              <button className="admin-profile-menu__item admin-profile-menu__item--logout" role="menuitem" type="button" onClick={signOutFromAdmin} disabled={signingOut}>{signingOut ? "Logging out…" : "Log out"}</button>
+              <button className="admin-profile-menu__item admin-profile-menu__item--logout" role="menuitem" type="button" onClick={signOutFromAdmin} disabled={signingOut}>{signingOut ? "Logging outâ€¦" : "Log out"}</button>
             </div>}
           </div>
-          <Link className="admin-view-switch" to="/" onClick={enterResidentView}>Resident view</Link>
         </div>
       </header>
       {visibleIncomingNotification && (
         <div className="admin-notification-toast" role="status" aria-live="polite">
           <div><strong>{visibleIncomingNotification.title}</strong><span>{visibleIncomingNotification.message}</span></div>
           <button type="button" onClick={() => openNotification(visibleIncomingNotification)}>Review</button>
-          <button type="button" className="admin-notification-toast__close" aria-label="Dismiss notification" onClick={() => setIncomingNotification(null)}>×</button>
+          <button type="button" className="admin-notification-toast__close" aria-label="Dismiss notification" onClick={() => setIncomingNotification(null)}>Ã—</button>
         </div>
       )}
       <div className="admin-shell">
@@ -727,7 +740,7 @@ function AdminPortal() {
           </svg>
           <span>Menu</span>
           <strong>{navigation.find(([key]) => key === visibleSection)?.[1]}</strong>
-          <span className="admin-mobile-menu-chevron" aria-hidden="true">{navOpen ? '−' : '+'}</span>
+          <span className="admin-mobile-menu-chevron" aria-hidden="true">{navOpen ? 'âˆ’' : '+'}</span>
         </button>
         <nav id="admin-sidebar" className={`admin-sidebar${navOpen ? ' is-open' : ''}`} aria-label="Administration">
           {adminNavGroups.map(([group, keys]) => (
@@ -758,8 +771,14 @@ function AdminPortal() {
             <div>
               <p>ADMINISTRATION</p>
               <h2>{navigation.find(([key]) => key === visibleSection)?.[1]}</h2>
+              <time className="admin-live-clock" dateTime={liveNow.toISOString()}>
+                {new Intl.DateTimeFormat(undefined, {
+                  weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
+                  hour: 'numeric', minute: '2-digit',
+                }).format(liveNow).toUpperCase()}
+              </time>
             </div>
-            {loading && <span role="status">Loading…</span>}
+            {loading && <span role="status">Loadingâ€¦</span>}
           </div>
           {error && <p className="admin-message admin-message--error" role="alert">{error}</p>}
           {notice && <p className="admin-message" role="status">{notice}</p>}
@@ -773,12 +792,22 @@ function AdminPortal() {
           )}
           {visibleSection === 'requests' && (
             <>
-              <label className="admin-filter">Request type
-                <select value={collection} onChange={(event) => { setCollection(event.target.value); setPage(1) }}>
-                  {requestCollections.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
-              </label>
-              {collection === 'all' && <p className="admin-panel-note">Showing the latest 100 requests from each service. Choose a specific service to browse its full request history.</p>}
+              <div className={`admin-request-filter-bar${requestFiltersOpen ? '' : ' is-collapsed'}`} role="group" aria-label="Filter service requests">
+                <button type="button" className="admin-request-filter-toggle" aria-label={requestFiltersOpen ? 'Hide filters' : 'Show filters'} title={requestFiltersOpen ? 'Hide filters' : 'Show filters'} aria-expanded={requestFiltersOpen} aria-controls="admin-request-filter-controls" onClick={() => setRequestFiltersOpen((open) => !open)}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16l-6.25 7.1v5.8l-3.5 1.9v-7.7z" /></svg>
+                  {requestFiltersOpen && <><span>Filters</span><svg className="admin-request-filter-toggle__chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></>}
+                </button>
+                {requestFiltersOpen && <div className="admin-request-filter-controls" id="admin-request-filter-controls">
+                  <label><span>Request type:</span><select value={collection} onChange={(event) => { setCollection(event.target.value); setPage(1) }}>
+                    {requestCollections.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select></label>
+                  <label><span>Status:</span><select value={requestStatusFilter} onChange={(event) => { setRequestStatusFilter(event.target.value); setPage(1) }}>
+                    <option value="all">All</option>
+                    {requestStatuses.map((statusValue) => <option key={statusValue} value={statusValue}>{statusValue.replaceAll('_', ' ')}</option>)}
+                  </select></label>
+                  <label><span>Date:</span><input type="date" value={requestDateFilter} onChange={(event) => { setRequestDateFilter(event.target.value); setPage(1) }} /></label>
+                </div>}
+              </div>
               <RequestTable
                 key={collection}
                 requests={result?.data || []}
@@ -920,112 +949,156 @@ function requestLocation(record) {
   return record.location || record.pickupAddress || record.address || 'Location not provided'
 }
 
+// Temporary dashboard-only examples for development; replace them with real API data when available.
+const sampleDashboardData = {
+  requests: { pending: 4, active: 9 },
+  trucks: {
+    active: 2,
+    total: 3,
+    monitoring: [
+      { id: 'sample-truck-1', truckId: 'TRK-012', plateNumber: 'SAMPLE-012', currentStreet: 'Rizal Street', tripNo: 'DEMO-204', routeName: 'North collection route', lastCheckpointAt: new Date(Date.now() - 8 * 60_000).toISOString() },
+      { id: 'sample-truck-2', truckId: 'TRK-018', plateNumber: 'SAMPLE-018', currentStreet: 'Mabini Avenue', tripNo: 'DEMO-205', routeName: 'Central collection route', lastCheckpointAt: new Date(Date.now() - 17 * 60_000).toISOString() },
+    ],
+  },
+}
+const sampleDashboardRequests = [
+  { id: 'sample-request-1', operationKind: 'tree', requestType: 'PRUNING', referenceNo: 'DEMO-TR-261203-6B5512147745E303', location: 'Zone 2, North District', status: 'SUBMITTED', createdAt: new Date(Date.now() - 24 * 86400_000).toISOString() },
+  { id: 'sample-request-2', operationKind: 'pickup', referenceNo: 'DEMO-PU-261208-9685919BA7948DD2', pickupAddress: 'Zone 1, Market Road', status: 'SUBMITTED', createdAt: new Date(Date.now() - 19 * 86400_000).toISOString() },
+  { id: 'sample-request-3', operationKind: 'pickup', referenceNo: 'DEMO-RC-261208-39AE6F4C0D41B7EE', pickupAddress: 'Zone 3, Riverside', status: 'SUBMITTED', createdAt: new Date(Date.now() - 19 * 86400_000).toISOString() },
+  { id: 'sample-request-4', operationKind: 'tree', requestType: 'PRUNING', referenceNo: 'DEMO-TR-1001', location: 'Barangay Center', status: 'UNDER_REVIEW', createdAt: new Date(Date.now() - 14 * 86400_000).toISOString() },
+  { id: 'sample-request-5', operationKind: 'report', type: 'MISSED_COLLECTION', referenceNo: 'DEMO-ER-1001', location: 'East District', status: 'SCHEDULED', assignedTruckId: 'sample-truck-1', createdAt: new Date(Date.now() - 14 * 86400_000).toISOString() },
+  { id: 'sample-request-6', operationKind: 'pickup', referenceNo: 'DEMO-PU-261214-BAA59D6848148334', pickupAddress: 'Zone 4, Barangay Road', status: 'SCHEDULED', assignedTruckId: 'sample-truck-1', createdAt: new Date(Date.now() - 13 * 86400_000).toISOString() },
+  { id: 'sample-request-7', operationKind: 'waterway', issueType: 'Clogged drain', referenceNo: 'DEMO-WA-1007', location: 'Creekside Road', status: 'SCHEDULED', assignedTruckId: 'sample-truck-1', createdAt: new Date(Date.now() - 10 * 86400_000).toISOString() },
+  { id: 'sample-request-8', operationKind: 'tree', requestType: 'PRUNING', referenceNo: 'DEMO-TR-1008', location: 'Mabini Avenue', status: 'SCHEDULED', assignedTruckId: 'sample-truck-2', createdAt: new Date(Date.now() - 8 * 86400_000).toISOString() },
+  { id: 'sample-request-10', operationKind: 'report', type: 'OTHER', referenceNo: 'DEMO-ER-1010', location: 'South District', status: 'IN_PROGRESS', createdAt: new Date(Date.now() - 3 * 86400_000).toISOString() },
+  { id: 'sample-request-11', operationKind: 'waterway', issueType: 'Waterway cleanup', referenceNo: 'DEMO-WA-1011', location: 'East Canal', status: 'COMPLETED', createdAt: new Date(Date.now() - 26 * 86400_000).toISOString() },
+]
+
 function Dashboard({ data, requests, operationsError, onNavigate }) {
-  if (!data) return <p>Administration metrics will appear here.</p>
-  const priorityRequests = requests
+  const liveRequests = Array.isArray(requests) ? requests : []
+  const liveCounts = [data?.requests?.pending, data?.requests?.active, data?.requests?.completedThisMonth, data?.trucks?.active, data?.trucks?.total]
+  const hasLiveData = Boolean(data && (liveCounts.some((count) => Number(count) > 0) || liveRequests.length || data.trucks?.monitoring?.length))
+  const dashboardData = hasLiveData ? data : sampleDashboardData
+  const dashboardRequests = hasLiveData ? liveRequests : sampleDashboardRequests
+  const priorityRequests = dashboardRequests
     .filter((request) => !['COMPLETED', 'REJECTED'].includes(request.status))
     .sort((a, b) => {
       const priority = (request) => isUrgentRecord(request) ? 2 : ['SUBMITTED', 'UNDER_REVIEW'].includes(request.status) ? 1 : 0
-      return priority(b) - priority(a) || new Date(b.createdAt) - new Date(a.createdAt)
+      return priority(b) - priority(a) || new Date(a.createdAt) - new Date(b.createdAt)
     })
     .slice(0, 6)
-  const groups = requests.reduce((counts, request) => {
+  const groups = dashboardRequests.reduce((counts, request) => {
     const group = statusGroup(request)
     if (group) counts[group] += 1
     return counts
   }, { Pending: 0, Assigned: 0, 'In Progress': 0, Completed: 0 })
-  const urgentCount = requests.filter((request) =>
+  const urgentCount = dashboardRequests.filter((request) =>
     !['COMPLETED', 'REJECTED'].includes(request.status) && isUrgentRecord(request),
   ).length
+  const stages = [
+    { key: 'urgent', label: 'Urgent', hint: 'Emergency flags', count: urgentCount, icon: <><path d="M5 4h14v16H5z" /><path d="M9 8h6M9 11h6M9 14h4" /></> },
+    { key: 'pending', label: 'Pending', hint: 'Not yet assigned', count: groups.Pending, icon: <><rect x="5" y="3" width="14" height="18" rx="2" /><path d="M9 8h6M9 12h6M9 16h4" /></> },
+    { key: 'assigned', label: 'Assigned', hint: 'Scheduled or staffed', count: groups.Assigned, icon: <><circle cx="12" cy="8" r="3" /><path d="M6 20v-2a6 6 0 0 1 12 0v2" /></> },
+    { key: 'progress', label: 'In progress', hint: 'Being handled', count: groups['In Progress'], icon: <><path d="M3 7h12v11H3zM15 11h4l2 3v4h-6z" /><circle cx="7" cy="19" r="1.5" /><circle cx="18" cy="19" r="1.5" /></> },
+    { key: 'completed', label: 'Completed', hint: 'Finished', count: groups.Completed, icon: <path d="m5 12 4 4L19 6" /> },
+  ]
 
   return (
     <div className="admin-dashboard">
-      <div className="admin-dashboard-intro">
-        <div>
-          <p className="admin-live-label"><span aria-hidden="true">●</span> OPERATIONS OVERVIEW</p>
-          <p>Prioritize urgent work, incoming requests, and collection activity.</p>
+      <section className="admin-dashboard-summary" aria-label="Service request status summary">
+        {!hasLiveData && <span className="admin-sample-data">Sample data</span>}
+        <div className="admin-dashboard-stages">
+          {stages.map((stage) => (
+            <article className={`admin-dashboard-stage admin-dashboard-stage--${stage.key}`} key={stage.key}>
+              <span className="admin-dashboard-stage__icon" aria-hidden="true"><svg viewBox="0 0 24 24">{stage.icon}</svg></span>
+              <strong>{stage.count}</strong>
+              <span className="admin-dashboard-stage__label">{stage.label}</span>
+              <small>{stage.hint}</small>
+            </article>
+          ))}
         </div>
-        <span className="admin-dashboard-alert"><strong>{urgentCount}</strong> urgent items</span>
-      </div>
-      <section className="admin-kpi-grid" aria-label="Operational key performance indicators">
-        <article className="admin-kpi-card admin-kpi-card--pending">
-          <span>Pending requests</span><strong>{data.requests?.pending ?? 0}</strong>
-          <small>Submitted or under review</small>
-        </article>
-        <article className="admin-kpi-card admin-kpi-card--urgent">
-          <span>Urgent requests</span><strong>{urgentCount}</strong>
-          <small>Explicit urgent/emergency flags</small>
-        </article>
-        <article className="admin-kpi-card">
-          <span>Active requests</span><strong>{data.requests?.active ?? 0}</strong>
-          <small>Awaiting completion</small>
-        </article>
-        <article className="admin-kpi-card">
-          <span>Active collection trucks</span><strong>{data.trucks?.active ?? 0}<small> / {data.trucks?.total ?? 0}</small></strong>
-          <small>Current fleet availability</small>
-        </article>
       </section>
-      <nav className="admin-quick-actions" aria-label="Common admin tasks">
-        <span>QUICK ACTIONS</span>
-        <button type="button" onClick={() => onNavigate('requests')}>Review service requests <b aria-hidden="true">→</b></button>
-        <button type="button" onClick={() => onNavigate('schedule')}>View collection schedule <b aria-hidden="true">→</b></button>
-        <button type="button" onClick={() => onNavigate('announcements')}>Publish community event <b aria-hidden="true">→</b></button>
-      </nav>
       <div className="admin-dashboard-grid">
         <section className="admin-dashboard-panel admin-priority-panel" aria-labelledby="admin-priority-title">
           <div className="admin-panel-heading">
-            <div>
-              <h3 id="admin-priority-title">Needs attention</h3>
-              <small>Urgent and newly submitted requests first</small>
-            </div>
-            <button type="button" className="admin-link-button" onClick={() => onNavigate('requests')}>All requests →</button>
+            <div><h3 id="admin-priority-title">Needs attention</h3><small>Urgent first, then longest waiting</small></div>
+            <button type="button" className="admin-dashboard-text-link" onClick={() => onNavigate('requests')}>All requests</button>
           </div>
-          <div className="admin-priority-list">
+          <div className="admin-dashboard-request-list">
             {priorityRequests.map((request) => (
-              <article className="admin-priority-item" key={`${request.operationKind}-${request.id}`}>
-                <div className="admin-priority-item__main">
-                  <strong>{activityTitle(request)}</strong>
-                  <span>{request.referenceNo} · {requestLocation(request)}</span>
-                  <small>{formatActivityTime(request.createdAt)}</small>
-                </div>
-                <div className="admin-priority-item__status">
-                  <StatusBadge record={request} />
-                  {isUrgentRecord(request) && <span className="admin-urgent-tag">Urgent</span>}
-                </div>
-              </article>
+              <button className={`admin-dashboard-request${requestAgeInDays(request.createdAt) >= 7 ? ' is-overdue' : ''}`} key={`${request.operationKind}-${request.id}`} type="button" onClick={() => onNavigate('requests')} aria-label={`Open ${activityTitle(request)} ${request.referenceNo || ''} in requests`}>
+                <span className="admin-dashboard-request__age"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>{formatRequestAge(request.createdAt)}</span>
+                <span className="admin-dashboard-request__main">
+                  <strong>{activityTitle(request)}{request.operationKind === 'tree' && request.requestType === 'PRUNING' ? `: ${requestLocation(request)}` : request.operationKind === 'report' && request.type === 'MISSED_COLLECTION' ? `: ${requestLocation(request)}` : ''}</strong>
+                  <small>{request.referenceNo || 'Reference unavailable'}</small>
+                </span>
+                <StatusBadge record={request} />
+                <span className="admin-dashboard-request__chevron" aria-hidden="true">›</span>
+              </button>
             ))}
             {!priorityRequests.length && <p className="admin-panel-empty">No open service requests. You’re all caught up.</p>}
           </div>
         </section>
-
-        <section className="admin-dashboard-panel" aria-labelledby="admin-status-overview-title">
-          <div className="admin-panel-heading">
-            <h3 id="admin-status-overview-title">Request status</h3>
-            <span className="admin-panel-count">All services</span>
-          </div>
-          <div className="admin-status-overview">
-            {[
-              ['Pending', 'Submitted or in review'],
-              ['Assigned', 'Scheduled'],
-              ['In Progress', 'Currently being handled'],
-              ['Completed', 'Finished requests'],
-            ].map(([label, hint]) => (
-              <div className="admin-status-row" key={label}>
-                <span className={`admin-status-dot admin-status-dot--${label.toLowerCase().replaceAll(' ', '-')}`} aria-hidden="true" />
-                <span>{label}<small>{hint}</small></span>
-                <strong>{groups[label]}</strong>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <TruckMonitoring data={data} />
+        <CollectionTruckCard data={dashboardData} onNavigate={onNavigate} />
+        {operationsError && <p className="admin-message admin-message--error" role="alert">{operationsError}</p>}
       </div>
-      {operationsError && <p className="admin-message admin-message--error" role="alert">{operationsError}</p>}
     </div>
   )
 }
 
+function requestAgeInDays(createdAt) {
+  const timestamp = new Date(createdAt).getTime()
+  if (!Number.isFinite(timestamp)) return 0
+  return Math.max(0, Math.floor((Date.now() - timestamp) / 86400_000))
+}
+
+function formatRequestAge(createdAt) {
+  const timestamp = new Date(createdAt).getTime()
+  if (!Number.isFinite(timestamp)) return '—'
+  const ageMs = Math.max(0, Date.now() - timestamp)
+  const days = Math.floor(ageMs / 86400_000)
+  if (days >= 1) return `${days} day${days === 1 ? '' : 's'}`
+  const hours = Math.floor(ageMs / 3600_000)
+  return `${Math.max(1, hours)} hr${hours === 1 ? '' : 's'}`
+}
+
+function CollectionTruckCard({ data, onNavigate }) {
+  const monitoring = data?.trucks?.monitoring || []
+  return (
+    <section className="admin-dashboard-panel admin-dashboard-trucks" aria-labelledby="admin-dashboard-trucks-title">
+      <div className="admin-panel-heading">
+        <div className="admin-dashboard-trucks__title">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h12v11H3zM15 11h4l2 3v4h-6z" /><circle cx="7" cy="19" r="1.5" /><circle cx="18" cy="19" r="1.5" /></svg>
+          <div><h3 id="admin-dashboard-trucks-title">Collection trucks</h3><small><strong className="admin-dashboard-trucks__active-count">{data?.trucks?.active ?? 0}</strong> of {data?.trucks?.total ?? 0} on an active trip</small></div>
+        </div>
+        <button type="button" className="admin-dashboard-text-link" onClick={() => onNavigate('fleet')}>Open fleet tracking</button>
+      </div>
+      <div className="admin-dashboard-trucks__list">
+        {monitoring.slice(0, 4).map((truck) => (
+          <article className="admin-dashboard-truck" key={truck.id}>
+            <div className="admin-dashboard-truck__header">
+              <div className="admin-dashboard-truck__identity">
+                <strong>{truck.truckId || 'Truck'}</strong>
+                {truck.plateNumber && <span>{truck.plateNumber}</span>}
+              </div>
+              <span className="admin-dashboard-truck__live"><i aria-hidden="true" />On trip</span>
+            </div>
+            <div className="admin-dashboard-truck__details">
+              <div><span>Route</span><strong>{truck.routeName || 'Route not assigned'}</strong></div>
+              <div><span>Trip</span><strong>{truck.tripNo || 'Trip in progress'}</strong></div>
+            </div>
+            <div className={`admin-dashboard-truck__checkpoint${truck.currentStreet ? '' : ' is-waiting'}`}>
+              <i aria-hidden="true" />
+              <div><span>Last QR check-in</span><strong>{truck.currentStreet || 'Waiting for first check-in'}</strong></div>
+              {truck.lastCheckpointAt && <time dateTime={truck.lastCheckpointAt}>{formatActivityTime(truck.lastCheckpointAt)}</time>}
+            </div>
+          </article>
+        ))}
+        {!monitoring.length && <p className="admin-panel-empty">No trucks are currently on an active trip.</p>}
+      </div>
+    </section>
+  )
+}
 function StatusBadge({ record }) {
   const tone = statusTone(record)
   const label = tone === 'urgent' ? 'Urgent' : (record.status || 'Unknown').replaceAll('_', ' ')
@@ -1043,11 +1116,11 @@ function TruckMonitoring({ data }) {
       {monitoring.map((truck) => (
         <article key={truck.id}>
           <div>
-            <h4>{truck.truckId} · {truck.plateNumber}</h4>
+            <h4>{truck.truckId} Â· {truck.plateNumber}</h4>
             <small>{truck.currentStreet
-              ? `Last QR check-in: ${truck.currentStreet}${truck.lastCheckpointAt ? ` · ${formatActivityTime(truck.lastCheckpointAt)}` : ''}`
+              ? `Last QR check-in: ${truck.currentStreet}${truck.lastCheckpointAt ? ` Â· ${formatActivityTime(truck.lastCheckpointAt)}` : ''}`
               : 'Awaiting first QR check-in at a route stop'}</small>
-            {(truck.tripNo || truck.routeName) && <small>{truck.tripNo || 'Active trip'}{truck.routeName ? ` · ${truck.routeName}` : ''}</small>}
+            {(truck.tripNo || truck.routeName) && <small>{truck.tripNo || 'Active trip'}{truck.routeName ? ` Â· ${truck.routeName}` : ''}</small>}
           </div>
           <span className="admin-status-badge admin-status-badge--in-progress">Active trip</span>
         </article>
@@ -1091,7 +1164,7 @@ function Pagination({ pagination, onChange }) {
   return (
     <div className="admin-pagination">
       <button className="admin-button admin-button--small" disabled={pagination.page <= 1} onClick={() => onChange(pagination.page - 1)}>Previous</button>
-      <span>Page {pagination.page} of {pagination.pages} · {pagination.total} records</span>
+      <span>Page {pagination.page} of {pagination.pages} Â· {pagination.total} records</span>
       <button className="admin-button admin-button--small" disabled={pagination.page >= pagination.pages} onClick={() => onChange(pagination.page + 1)}>Next</button>
     </div>
   )
@@ -1176,7 +1249,7 @@ function AnalyticsDashboard() {
       </div>
       {error && <p className="admin-message admin-message--error" role="alert">{error}</p>}
       {loading
-        ? <p className="admin-panel-note" role="status">Loading request activity…</p>
+        ? <p className="admin-panel-note" role="status">Loading request activityâ€¦</p>
         : error
           ? null
           : (
@@ -1246,7 +1319,7 @@ function analyticsDateRange(from, to) {
     year: 'numeric',
     timeZone: 'UTC',
   })
-  return `${format(first)} – ${format(last)}`
+  return `${format(first)} â€“ ${format(last)}`
 }
 
 function MonthlyVolumeReports() {
@@ -1311,11 +1384,11 @@ function MonthlyVolumeReports() {
         <label>Truck
           <select value={truckId} onChange={(event) => setTruckId(event.target.value)}>
             <option value="">All trucks</option>
-            {trucks.map((truck) => <option key={truck.id} value={truck.id}>{truck.truckId} · {truck.plateNumber}</option>)}
+            {trucks.map((truck) => <option key={truck.id} value={truck.id}>{truck.truckId} Â· {truck.plateNumber}</option>)}
           </select>
         </label>
         <label>HOA / household address<input value={household} onChange={(event) => setHousehold(event.target.value)} maxLength={300} placeholder="Filter by pickup address" /></label>
-        <button className="admin-button" disabled={loading}>{loading ? 'Loading…' : 'Apply filters'}</button>
+        <button className="admin-button" disabled={loading}>{loading ? 'Loadingâ€¦' : 'Apply filters'}</button>
       </form>
       {error && <p className="admin-message admin-message--error" role="alert">{error}</p>}
       {report && (
@@ -1327,7 +1400,7 @@ function MonthlyVolumeReports() {
           )}
           <div className="admin-metrics">
             <article><span>Total recorded collection weight</span><strong>{kg(report.summary.totalWasteKg)}</strong></article>
-            <article><span>Junkshop recyclables</span><strong>{kg(report.summary.junkshopRecyclablesKg)}</strong><small>{Number(report.summary.junkshopRecyclablesM3 || 0).toLocaleString(undefined, { maximumFractionDigits: 3 })} m³</small></article>
+            <article><span>Junkshop recyclables</span><strong>{kg(report.summary.junkshopRecyclablesKg)}</strong><small>{Number(report.summary.junkshopRecyclablesM3 || 0).toLocaleString(undefined, { maximumFractionDigits: 3 })} mÂ³</small></article>
             <article><span>Total recyclable diversion</span><strong>{kg(report.summary.recyclablesKg)}</strong></article>
             <article><span>Composting</span><strong>{kg(report.summary.compostingKg)}</strong></article>
             <article><span>Net landfill disposal</span><strong>{kg(report.summary.landfillKg)}</strong></article>
@@ -1357,7 +1430,7 @@ function JunkshopMaterialsTable({ rows, kg }) {
     { id: 'material', name: 'Material', sortable: true, selector: (row) => row.materialName, cell: (row) => <>{row.materialName}<small>{row.category.replaceAll('_', ' ')}</small></> },
     { id: 'quantity', name: 'Quantity', sortable: true, selector: (row) => Number(row.quantity), cell: (row) => <>{Number(row.quantity).toLocaleString()} {(row.unit === 'OTHER' ? row.otherUnit || 'other' : row.unit).toLowerCase()}</> },
     { id: 'weight', name: 'Weight', sortable: true, selector: (row) => Number(row.weightKg), cell: (row) => kg(row.weightKg) },
-    { id: 'volume', name: 'Volume', sortable: true, selector: (row) => Number(row.volumeM3), cell: (row) => `${Number(row.volumeM3).toLocaleString(undefined, { maximumFractionDigits: 3 })} m³` },
+    { id: 'volume', name: 'Volume', sortable: true, selector: (row) => Number(row.volumeM3), cell: (row) => `${Number(row.volumeM3).toLocaleString(undefined, { maximumFractionDigits: 3 })} mÂ³` },
   ]
   return (
     <section>
@@ -1543,15 +1616,15 @@ function JunkshopReporting() {
           <label>Accredited junkshop
             <select value={junkshopId} onChange={(event) => setJunkshopId(event.target.value)} required>
               <option value="">Select a junkshop</option>
-              {junkshops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name} · {shop.accreditationNumber}</option>)}
+              {junkshops.map((shop) => <option key={shop.id} value={shop.id}>{shop.name} Â· {shop.accreditationNumber}</option>)}
             </select>
-            <small>{selectedJunkshop ? `${selectedJunkshop.address}${selectedJunkshop.contactNumber ? ` · ${selectedJunkshop.contactNumber}` : ''}` : 'Register or select an active accredited junkshop.'}</small>
+            <small>{selectedJunkshop ? `${selectedJunkshop.address}${selectedJunkshop.contactNumber ? ` Â· ${selectedJunkshop.contactNumber}` : ''}` : 'Register or select an active accredited junkshop.'}</small>
           </label>
           <label>Reporting month<input type="month" value={month} onChange={(event) => setMonth(event.target.value)} required /></label>
           <label>Collection truck (optional)
             <select value={truckId} onChange={(event) => setTruckId(event.target.value)}>
               <option value="">Not linked to a truck</option>
-              {trucks.map((truck) => <option key={truck.id} value={truck.id}>{truck.truckId} · {truck.plateNumber}</option>)}
+              {trucks.map((truck) => <option key={truck.id} value={truck.id}>{truck.truckId} Â· {truck.plateNumber}</option>)}
             </select>
           </label>
           <label>HOA / household (optional)<input name="householdAddress" maxLength="300" /></label>
@@ -1576,7 +1649,7 @@ function JunkshopReporting() {
                 </label>
                 {entry.unit === 'OTHER' && <label>Other unit<input value={entry.otherUnit} onChange={(event) => updateMaterial(index, 'otherUnit', event.target.value)} required maxLength="20" /></label>}
                 <label>Weight (kg)<input type="number" min="0.01" step="0.01" value={entry.weightKg} onChange={(event) => updateMaterial(index, 'weightKg', event.target.value)} required /></label>
-                <label>Volume (m³)<input type="number" min="0" step="0.001" value={entry.volumeM3} onChange={(event) => updateMaterial(index, 'volumeM3', event.target.value)} required /></label>
+                <label>Volume (mÂ³)<input type="number" min="0" step="0.001" value={entry.volumeM3} onChange={(event) => updateMaterial(index, 'volumeM3', event.target.value)} required /></label>
               </div>
               {materials.length > 1 && <button type="button" className="admin-button admin-button--small admin-button--danger" onClick={() => removeMaterial(index)}>Remove category</button>}
             </fieldset>
@@ -1588,20 +1661,20 @@ function JunkshopReporting() {
         <label>Notes (optional)<textarea name="notes" maxLength="1000" rows="3" /></label>
         <label>Receipts / supporting documents
           <input name="supportingDocuments" type="file" accept=".jpg,.jpeg,.png,.webp,.pdf,image/jpeg,image/png,image/webp,application/pdf" multiple required />
-          <small>Attach 1–5 JPG, PNG, WebP, or PDF files. Maximum 8 MB each.</small>
+          <small>Attach 1â€“5 JPG, PNG, WebP, or PDF files. Maximum 8 MB each.</small>
         </label>
-        <button className="admin-button" disabled={saving || !junkshops.length}>{saving ? 'Saving report…' : 'Save monthly report'}</button>
+        <button className="admin-button" disabled={saving || !junkshops.length}>{saving ? 'Saving reportâ€¦' : 'Save monthly report'}</button>
       </form>
 
       <section className="admin-stack" aria-labelledby="recent-junkshop-reports">
-        <div className="admin-content-heading"><h3 id="recent-junkshop-reports">Recent junkshop reports</h3>{loading && <span role="status">Loading…</span>}</div>
+        <div className="admin-content-heading"><h3 id="recent-junkshop-reports">Recent junkshop reports</h3>{loading && <span role="status">Loadingâ€¦</span>}</div>
         <div className="admin-record-list">
           {reports.map((report) => (
             <article key={report.id}>
               <div>
-                <h3>{report.junkshop.name} · {report.referenceNo}</h3>
-                <p>{new Date(report.reportMonth).toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })} · {report.materials.length} material categories · {Number(report.materials.reduce((sum, item) => sum + Number(item.weightKg), 0)).toLocaleString()} kg</p>
-                {report.truck && <small>{report.truck.truckId} · {report.truck.plateNumber}</small>}
+                <h3>{report.junkshop.name} Â· {report.referenceNo}</h3>
+                <p>{new Date(report.reportMonth).toLocaleDateString(undefined, { month: 'long', year: 'numeric', timeZone: 'UTC' })} Â· {report.materials.length} material categories Â· {Number(report.materials.reduce((sum, item) => sum + Number(item.weightKg), 0)).toLocaleString()} kg</p>
+                {report.truck && <small>{report.truck.truckId} Â· {report.truck.plateNumber}</small>}
                 <div className="admin-document-links">
                   {report.attachments.map((attachment) => <button key={attachment.id} type="button" className="admin-link-button" onClick={() => downloadDocument(attachment)}>{attachment.originalName}</button>)}
                 </div>
@@ -1622,7 +1695,7 @@ function VolumeTable({ title, rows, labelKey, kg }) {
     { id: 'recyclables', name: 'Recyclables kg', sortable: true, selector: (row) => Number(row.recyclablesKg), cell: (row) => kg(row.recyclablesKg) },
     { id: 'compost', name: 'Compost kg', sortable: true, selector: (row) => Number(row.compostingKg), cell: (row) => kg(row.compostingKg) },
     { id: 'landfill', name: 'Landfill kg', sortable: true, selector: (row) => Number(row.landfillKg), cell: (row) => kg(row.landfillKg) },
-    { id: 'overage', name: 'Reconciliation overage', sortable: true, selector: (row) => Number(row.reconciliationExcessKg || 0), cell: (row) => row.reconciliationExcessKg ? kg(row.reconciliationExcessKg) : '—' },
+    { id: 'overage', name: 'Reconciliation overage', sortable: true, selector: (row) => Number(row.reconciliationExcessKg || 0), cell: (row) => row.reconciliationExcessKg ? kg(row.reconciliationExcessKg) : 'â€”' },
   ]
   return (
     <section>
@@ -1662,7 +1735,7 @@ function Announcements({ announcements, serverPagination, onCreate, onUpdate, on
       cell: (item) => <div className="admin-announcement-table-details"><span>{item.body}</span>{item.image && <img className="admin-announcement-table-image" src={publicAssetUrl(`/attachments/${item.image.id}`)} alt="" loading="lazy" />}{item.location && <small>{item.location}</small>}{item.startsAt && <small>{new Date(item.startsAt).toLocaleString()}</small>}</div>,
     },
     { id: 'status', name: 'Status', width: '120px', sortable: true, selector: (item) => item.publishedAt ? 'Published' : 'Draft', cell: (item) => <span className={`admin-announcement-status${item.publishedAt ? ' is-published' : ''}`}>{item.publishedAt ? 'Published' : 'Draft'}</span> },
-    { id: 'updated', name: 'Updated', width: '155px', sortable: true, selector: (item) => new Date(item.updatedAt || item.publishedAt || item.createdAt || 0).getTime(), cell: (item) => item.publishedAt ? new Date(item.publishedAt).toLocaleDateString() : '—' },
+    { id: 'updated', name: 'Updated', width: '155px', sortable: true, selector: (item) => new Date(item.updatedAt || item.publishedAt || item.createdAt || 0).getTime(), cell: (item) => item.publishedAt ? new Date(item.publishedAt).toLocaleDateString() : 'â€”' },
     {
       id: 'actions', name: 'Actions', minWidth: '245px',
       cell: (item) => <div className="admin-actions admin-announcement-actions">
@@ -1803,7 +1876,7 @@ function Announcements({ announcements, serverPagination, onCreate, onUpdate, on
               <label>Location<input name="location" defaultValue={editingItem.location || ''} maxLength="300" /></label>
               <div className="admin-actions">
                 <button type="button" className="admin-button admin-button--quiet" onClick={() => setEditingItem(null)}>Cancel</button>
-                <button className="admin-button" disabled={savingEdit}>{savingEdit ? 'Saving…' : 'Save changes'}</button>
+                <button className="admin-button" disabled={savingEdit}>{savingEdit ? 'Savingâ€¦' : 'Save changes'}</button>
               </div>
             </form>
           </div>
@@ -1817,7 +1890,7 @@ function Announcements({ announcements, serverPagination, onCreate, onUpdate, on
             <p className="admin-panel-note">{selectedEvent._count?.rsvps || 0} resident{selectedEvent._count?.rsvps === 1 ? '' : 's'} joined.</p>
             {attendeeError && <p className="admin-message admin-message--error" role="alert">{attendeeError}</p>}
             {attendeeLoading
-              ? <p role="status">Loading attendees…</p>
+              ? <p role="status">Loading attendeesâ€¦</p>
               : attendees.length
                 ? <ul className="admin-attendee-list">{attendees.map((attendee, index) => (
                     <li key={`${attendee.fullName}-${index}`}>
@@ -1925,12 +1998,12 @@ function UserRoleManagement({
   ) : null
   const columns = [
     { id: 'user', name: 'User account', grow: 1.4, sortable: true, selector: (account) => account.fullName, cell: (account) => <>{account.fullName}<small>{account.email}</small></> },
-    { id: 'personnel', name: 'Personnel', sortable: true, selector: (account) => account.personnelRecords.length, cell: (account) => account.personnelRecords.length ? `${account.personnelRecords.length} ${account.personnelRecords.length === 1 ? 'person' : 'people'}` : '—' },
+    { id: 'personnel', name: 'Personnel', sortable: true, selector: (account) => account.personnelRecords.length, cell: (account) => account.personnelRecords.length ? `${account.personnelRecords.length} ${account.personnelRecords.length === 1 ? 'person' : 'people'}` : 'â€”' },
     { id: 'status', name: 'Status', sortable: true, selector: (account) => account.status },
     { id: 'role', name: 'Assigned role', sortable: true, selector: (account) => account.role, cell: (account) => !canManageRoles || account.role === 'SUPER_ADMIN' || account.id === currentUserId ? account.role.replaceAll('_', ' ') : <RoleEditor user={account} onSave={onSave} /> },
     ...(canSetPasswords ? [{ id: 'password', name: 'Password', minWidth: '200px', cell: (account) => account.role === 'SUPER_ADMIN' || account.id === currentUserId ? 'Protected' : <PasswordResetEditor user={account} onSave={onSetPassword} /> }] : []),
     ...(canDeleteAccounts ? [{ id: 'account', name: 'Account', width: '150px', cell: (account) => account.role === 'SUPER_ADMIN' || account.id === currentUserId ? 'Protected' : <button type="button" className="admin-button admin-button--small admin-button--danger" onClick={() => { if (window.confirm(`Permanently delete the account for ${account.fullName}? This cannot be undone.`)) onDelete(account.id) }}>Delete account</button> }] : []),
-    { id: 'created', name: 'Created', sortable: true, selector: (account) => account.createdAt ? new Date(account.createdAt).getTime() : 0, cell: (account) => account.createdAt ? new Date(account.createdAt).toLocaleDateString() : '—' },
+    { id: 'created', name: 'Created', sortable: true, selector: (account) => account.createdAt ? new Date(account.createdAt).getTime() : 0, cell: (account) => account.createdAt ? new Date(account.createdAt).toLocaleDateString() : 'â€”' },
   ]
   return (
     <div className="admin-stack">
@@ -2008,7 +2081,7 @@ function PasswordResetEditor({ user, onSave }) {
     <form className="admin-password-reset" onSubmit={submit}>
       <input name="newPassword" type="password" minLength="12" maxLength="128" autoComplete="new-password" placeholder="Temporary password" required aria-label={`Temporary password for ${user.fullName}`} />
       <input name="confirmPassword" type="password" minLength="12" maxLength="128" autoComplete="new-password" placeholder="Confirm password" required aria-label={`Confirm temporary password for ${user.fullName}`} />
-      <button className="admin-button admin-button--small" disabled={saving}>{saving ? 'Saving…' : 'Set password'}</button>
+      <button className="admin-button admin-button--small" disabled={saving}>{saving ? 'Savingâ€¦' : 'Set password'}</button>
       {error && <small className="admin-message--error" role="alert">{error}</small>}
       {notice && <small role="status">{notice}</small>}
     </form>
@@ -2043,9 +2116,10 @@ function RoleEditor({ user, onSave }) {
         <option value="ADMIN">Admin</option>
         <option value="GUIDE">Guide</option>
       </select>
-      <button className="admin-button admin-button--small" disabled={saving || role === user.role}>{saving ? 'Saving…' : 'Save role'}</button>
+      <button className="admin-button admin-button--small" disabled={saving || role === user.role}>{saving ? 'Savingâ€¦' : 'Save role'}</button>
       {error && <small role="alert">{error}</small>}
     </form>
   )
 }
 export default AdminPortal
+

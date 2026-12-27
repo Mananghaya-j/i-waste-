@@ -19,6 +19,7 @@ import AboutPage from '../pages/AboutPage.jsx'
 import MyRequestsPage from '../pages/MyRequestsPage.jsx'
 import GuideTrackingPage from '../pages/GuideTrackingPage.jsx'
 import { useAuth } from '../hooks/useAuth.js'
+import { isAdminResidentView } from '../utils/adminResidentView.js'
 
 import InstallAppWidget from '../components/InstallAppWidget.jsx'
 import NativeRuntime from '../components/NativeRuntime.jsx'
@@ -36,9 +37,10 @@ function roleHome(role) {
 
 function ResidentAccess({ children }) {
   const { user, status: residentStatus } = useAuth()
+  const adminResidentView = isAdminResidentView()
   if (user?.role === 'GUIDE') return <Navigate to="/guide" replace />
   if (residentStatus === 'loading') return <main className="auth-route-loading" role="status">Restoring your session…</main>
-  if (user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN') {
+  if (!adminResidentView && (user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN')) {
     return <Navigate to={roleHome(user.role)} replace />
   }
   return children
@@ -56,6 +58,7 @@ function GuideAccess({ children }) {
 function AdminAccess({ children }) {
   const { user, status } = useAuth()
   const location = useLocation()
+  if (import.meta.env.DEV && import.meta.env.VITE_DEV_ADMIN_BYPASS === 'true') return children
   if (status === 'loading') return <main className="auth-route-loading" role="status">Restoring your session…</main>
   if (!user) return <Navigate to="/login" replace state={{ from: location }} />
   if (!['ADMIN', 'SUPER_ADMIN'].includes(user.role)) {

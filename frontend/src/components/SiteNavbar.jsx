@@ -141,8 +141,8 @@ export default function SiteNavbar({ children }) {
       <div className="site-header-actions">
         {children || <HeaderTools />}
         {['ADMIN', 'SUPER_ADMIN'].includes(user?.role) && (
-          <Link className="site-admin-view-switch" to={user.role === 'SUPER_ADMIN' ? '/super-admin' : '/admin'} onClick={enterAdminView}>
-            Admin view
+          <Link className="site-admin-view-switch" to={user.role === 'SUPER_ADMIN' ? '/super-admin' : '/admin'} onClick={enterAdminView} aria-label="Admin view" title="Admin view">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-7h6v7M9 9h.01M15 9h.01M9 12h.01M15 12h.01" /></svg>
           </Link>
         )}
         <AuthActions backgroundLocation={backgroundLocation} logoutError={location.state?.logoutError} />

@@ -4,6 +4,18 @@ import { env } from '../config/env.js'
 import { AppError } from '../utils/errors.js'
 
 export async function authenticate(req, res, next) {
+  if (env.DEV_ADMIN_AUTH_BYPASS) {
+    const user = await prisma.user.findFirst({
+      where: { status: 'ACTIVE', role: { in: ['ADMIN', 'SUPER_ADMIN'] } },
+      orderBy: { createdAt: 'asc' },
+      select: { id: true, role: true, status: true, permissions: true, tokenVersion: true, passwordChangeRequired: true },
+    })
+    if (!user) return next(new AppError(503, 'Create an active administrator account before using the development admin bypass.', 'DEV_ADMIN_NOT_FOUND'))
+    req.user = user
+    req.accessTokenExpiresAt = null
+    return next()
+  }
+
   const header = req.get('authorization')
   if (!header?.startsWith('Bearer ')) return next(new AppError(401, 'Authentication required.', 'UNAUTHENTICATED'))
 

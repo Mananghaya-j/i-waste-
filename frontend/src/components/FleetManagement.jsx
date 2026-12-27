@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+﻿import { useCallback, useEffect, useRef, useState } from 'react'
 import { authenticatedRequest } from '../services/authApi.js'
 import AdminDataTable from './AdminDataTable.jsx'
 import ModalDialog from './ModalDialog.jsx'
@@ -111,7 +111,7 @@ function RouteAddressControl({
             }}
           />
           <button type="button" className="admin-button" onClick={onSearch} disabled={searching}>
-            {searching ? 'Searching…' : 'Find address'}
+            {searching ? 'Searchingâ€¦' : 'Find address'}
           </button>
         </div>
         <small>{helpText}</small>
@@ -155,6 +155,8 @@ function FleetManagement() {
   const [guides, setGuides] = useState([])
   const [activeTab, setActiveTab] = useState('assign')
   const [configurationTab, setConfigurationTab] = useState('trucks')
+  const [truckFormOpen, setTruckFormOpen] = useState(false)
+  const [routeFormOpen, setRouteFormOpen] = useState(false)
   const [positionSelection, setPositionSelection] = useState({})
   const [routeChangeSelection, setRouteChangeSelection] = useState({})
   const [statusSelection, setStatusSelection] = useState({})
@@ -204,6 +206,7 @@ function FleetManagement() {
   const [tripRouteId, setTripRouteId] = useState('')
   const [tripGuideId, setTripGuideId] = useState('')
   const [tripEstimatedArrival, setTripEstimatedArrival] = useState('')
+  const [dispatchFormOpen, setDispatchFormOpen] = useState(false)
   const [pendingDispatch, setPendingDispatch] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -306,6 +309,7 @@ function FleetManagement() {
       setNotice(`Truck ${saved.data.truckId} ${selectedTruckId ? 'updated' : 'registered'}.`)
       setSelectedTruckId(saved.data.id)
       setTruckForm(truckFormFrom(saved.data))
+      setTruckFormOpen(false)
       await refresh()
     } catch (requestError) {
       setError(requestError.message || 'Truck information could not be saved.')
@@ -341,6 +345,7 @@ function FleetManagement() {
       const savedRoute = routeFormFrom(saved.data)
       setRouteForm(savedRoute.form)
       setCheckpoints(savedRoute.checkpoints)
+      setRouteFormOpen(false)
       await refresh()
     } catch (requestError) {
       setError(requestError.message || 'Route information could not be saved.')
@@ -397,6 +402,7 @@ function FleetManagement() {
       })
       setNotice(`Route "${result.data.route?.name || 'route'}" assigned to truck ${result.data.truck.truckId}.`)
       setPendingDispatch(false)
+      setDispatchFormOpen(false)
       setTripGuideId('')
       setTripEstimatedArrival('')
       await refresh()
@@ -818,9 +824,9 @@ function FleetManagement() {
       const activeTicket = activeTickets.find((ticket) => ticket.truckId === truck.id)
       const latestTicket = visibleTickets.find((ticket) => ticket.truckId === truck.id)
       const route = activeTicket?.route || (latestTicket?.status === 'CANCELLED' ? null : latestTicket?.route)
-      return <>{route?.name || '—'}{activeTicket && <small>{activeTicket.tripNo}</small>}</>
+      return <>{route?.name || 'â€”'}{activeTicket && <small>{activeTicket.tripNo}</small>}</>
     } },
-    { id: 'position', name: 'Current stop', sortable: true, selector: (truck) => truck.currentStreet || '', cell: (truck) => truck.currentStreet || '—' },
+    { id: 'position', name: 'Current stop', sortable: true, selector: (truck) => truck.currentStreet || '', cell: (truck) => truck.currentStreet || 'â€”' },
     { id: 'actions', name: 'Action', width: '220px', cell: (truck) => {
       const activeTicket = activeTickets.find((ticket) => ticket.truckId === truck.id)
       return <div className="admin-actions admin-fleet-row-actions">
@@ -836,7 +842,7 @@ function FleetManagement() {
       <div className="admin-dashboard-panel">
         <div className="admin-panel-heading">
           <h3 id="fleet-management-title">Fleet operations</h3>
-          {loading && <span role="status">Loading fleet…</span>}
+          {loading && <span role="status">Loading fleetâ€¦</span>}
         </div>
         {error && <p className="admin-message admin-message--error" role="alert">{error}</p>}
         {notice && <p className="admin-message" role="status">{notice}</p>}
@@ -852,48 +858,55 @@ function FleetManagement() {
               <article><span>Idle trucks</span><strong>{visibleTrucks.filter((truck) => truck.status === 'IDLE').length}</strong></article>
               <article><span>Routes completed</span><strong>{completedTickets.length}</strong></article>
             </div>
-            <form className="admin-form admin-form--wide" onSubmit={startTrip}>
-              <h4>Assign an active route to an available truck</h4>
-              <div className="admin-junkshop-grid">
-                <label>Idle or route-completed truck
-                  <select value={tripTruckId} onChange={(event) => setTripTruckId(event.target.value)} required>
-                    <option value="">Select an available truck</option>
-                    {assignableTrucks.map((truck) => <option key={truck.id} value={truck.id}>{truck.truckId} · {truck.plateNumber} · {truck.status.replaceAll('_', ' ').toLowerCase()}</option>)}
-                  </select>
-                </label>
-                <label>Active route
-                  <select value={tripRouteId} onChange={(event) => setTripRouteId(event.target.value)} required>
-                    <option value="">Select a route</option>
-                    {routes.filter((route) => route.isActive).map((route) => <option key={route.id} value={route.id}>{route.name}</option>)}
-                  </select>
-                </label>
-              </div>
-              <div className="admin-junkshop-grid">
-                <label>Guide assigned to this truck (optional)
-                  <select value={tripGuideId} onChange={(event) => setTripGuideId(event.target.value)}>
-                    <option value="">No Guide · use estimated arrival</option>
-                    {guides.map((guide) => <option key={guide.id} value={guide.id}>{guide.fullName}</option>)}
-                  </select>
-                </label>
-                <label>Estimated route arrival{tripGuideId ? ' (optional)' : ''}
-                  <input
-                    type="datetime-local"
-                    value={tripEstimatedArrival}
-                    onChange={(event) => setTripEstimatedArrival(event.target.value)}
-                    required={!tripGuideId}
-                  />
-                </label>
-              </div>
-              <p className="admin-panel-note">
-                {tripGuideId
-                  ? 'The Guide’s phone can share GPS only after this dispatch is confirmed and the Guide starts tracking.'
-                  : 'No Guide is assigned. Enter an estimated arrival time to show residents the planned schedule.'}
-              </p>
-              <p className="admin-panel-note">Unloading trucks must be marked idle before they can be assigned another route.</p>
-              <button className="admin-button" disabled={saving || !tripTruckId || !tripRouteId || (!tripGuideId && !tripEstimatedArrival)}>
-                Review and confirm dispatch
-              </button>
-            </form>
+              <div className="admin-fleet-dispatch-heading">
+  <div><h4>Route dispatch</h4><p>Assign an active route to an available truck.</p></div>
+  <button type="button" className="admin-button admin-fleet-dispatch-open" aria-haspopup="dialog" onClick={() => setDispatchFormOpen(true)}>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+    Assign active route
+  </button>
+</div>
+{dispatchFormOpen && <ModalDialog titleId="fleet-dispatch-form-title" onClose={() => !saving && setDispatchFormOpen(false)} className="app-modal--fleet-management">
+  <div className="admin-truck-manage-dialog">
+    <p className="admin-truck-manage-dialog__eyebrow">Fleet dispatch</p>
+    <h2 id="fleet-dispatch-form-title">Assign an active route to an available truck</h2>
+    <form className="admin-form admin-form--wide" onSubmit={startTrip}>
+      <div className="admin-junkshop-grid">
+        <label>Idle or route-completed truck
+          <select value={tripTruckId} onChange={(event) => setTripTruckId(event.target.value)} required>
+            <option value="">Select an available truck</option>
+            {assignableTrucks.map((truck) => <option key={truck.id} value={truck.id}>{truck.truckId} · {truck.plateNumber} · {truck.status.replaceAll('_', ' ').toLowerCase()}</option>)}
+          </select>
+        </label>
+        <label>Active route
+          <select value={tripRouteId} onChange={(event) => setTripRouteId(event.target.value)} required>
+            <option value="">Select a route</option>
+            {routes.filter((route) => route.isActive).map((route) => <option key={route.id} value={route.id}>{route.name}</option>)}
+          </select>
+        </label>
+      </div>
+      <div className="admin-junkshop-grid">
+        <label>Guide assigned to this truck (optional)
+          <select value={tripGuideId} onChange={(event) => setTripGuideId(event.target.value)}>
+            <option value="">No Guide · use estimated arrival</option>
+            {guides.map((guide) => <option key={guide.id} value={guide.id}>{guide.fullName}</option>)}
+          </select>
+        </label>
+        <label>Estimated route arrival{tripGuideId ? ' (optional)' : ''}
+          <input type="datetime-local" value={tripEstimatedArrival} onChange={(event) => setTripEstimatedArrival(event.target.value)} required={!tripGuideId} />
+        </label>
+      </div>
+      <p className="admin-panel-note">
+        {tripGuideId
+          ? 'The Guide’s phone can share GPS only after this dispatch is confirmed and the Guide starts tracking.'
+          : 'No Guide is assigned. Enter an estimated arrival time to show residents the planned schedule.'}
+      </p>
+      <p className="admin-panel-note">Unloading trucks must be marked idle before they can be assigned another route.</p>
+      <button className="admin-button" disabled={saving || !tripTruckId || !tripRouteId || (!tripGuideId && !tripEstimatedArrival)}>
+        Review and confirm dispatch
+      </button>
+    </form>
+  </div>
+</ModalDialog>}
 
             <section className="admin-form admin-form--wide" aria-labelledby="active-routes-title">
               <div className="admin-panel-heading admin-fleet-table-heading">
@@ -907,14 +920,14 @@ function FleetManagement() {
               {visibleTrucks.filter((truck) => ['ROUTE_COMPLETED', 'UNLOADING_LANDFILL'].includes(truck.status)).map((truck) => (
                 <article className="admin-active-route" key={truck.id}>
                   <div className="admin-panel-heading">
-                    <div><h5>{truck.truckId} · {truck.plateNumber}</h5><small>{truck.currentStreet || 'Route completed'}</small></div>
+                    <div><h5>{truck.truckId} Â· {truck.plateNumber}</h5><small>{truck.currentStreet || 'Route completed'}</small></div>
                     <span className="admin-status-badge admin-status-badge--assigned">{truck.status.replaceAll('_', ' ')}</span>
                   </div>
                   <div className="admin-active-route__controls">
                     <p className="admin-panel-note">{truck.status === 'UNLOADING_LANDFILL' ? 'Truck is unloading at the landfill.' : 'Route is complete. Mark unloading if the truck must empty a full load.'}</p>
                     {truck.status === 'ROUTE_COMPLETED'
                       ? <button type="button" className="admin-button" disabled={saving} onClick={() => updateTruckStatus(truck.id, 'UNLOADING_LANDFILL')}>Mark unloading at landfill</button>
-                      : <button type="button" className="admin-button" disabled={saving} onClick={() => updateTruckStatus(truck.id, 'IDLE')}>Finish unloading · set idle</button>}
+                      : <button type="button" className="admin-button" disabled={saving} onClick={() => updateTruckStatus(truck.id, 'IDLE')}>Finish unloading Â· set idle</button>}
                   </div>
                 </article>
               ))}
@@ -923,17 +936,26 @@ function FleetManagement() {
           </div>
         ) : (
           <div className="admin-stack" role="tabpanel">
-            <div className="admin-fleet-tabs admin-fleet-tabs--nested" role="tablist" aria-label="Fleet configuration options">
-              <button type="button" role="tab" aria-selected={configurationTab === 'trucks'} onClick={() => setConfigurationTab('trucks')}>Register trucks</button>
-              <button type="button" role="tab" aria-selected={configurationTab === 'routes'} onClick={() => setConfigurationTab('routes')}>Create routes</button>
+            <div className="admin-fleet-config-actions">
+              <button type="button" className="admin-button admin-fleet-dispatch-open" onClick={() => { setConfigurationTab('trucks'); setTruckFormOpen(true) }}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                Register trucks
+              </button>
+              <button type="button" className="admin-button admin-fleet-dispatch-open" onClick={() => { setConfigurationTab('routes'); setRouteFormOpen(true) }}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+                Create routes
+              </button>
             </div>
             {configurationTab === 'trucks' ? (
-              <form className="admin-form admin-form--wide" onSubmit={submitTruck}>
-                <h4>{selectedTruckId ? 'Update truck' : 'Register truck'}</h4>
+              truckFormOpen && <ModalDialog titleId="fleet-truck-form-title" onClose={() => !saving && setTruckFormOpen(false)} className="app-modal--fleet-management">
+                <div className="admin-truck-manage-dialog">
+                  <p className="admin-truck-manage-dialog__eyebrow">Fleet configuration</p>
+                  <h2 id="fleet-truck-form-title">{selectedTruckId ? 'Update truck' : 'Register truck'}</h2>
+                  <form className="admin-form admin-form--wide" onSubmit={submitTruck}>
                 <label>Existing truck
                   <select value={selectedTruckId} onChange={(event) => selectTruck(event.target.value)}>
                     <option value="">Register a new truck</option>
-                    {trucks.map((truck) => <option key={truck.id} value={truck.id}>{truck.truckId} · {truck.plateNumber}</option>)}
+                    {trucks.map((truck) => <option key={truck.id} value={truck.id}>{truck.truckId} Â· {truck.plateNumber}</option>)}
                   </select>
                 </label>
                 <div className="admin-junkshop-grid">
@@ -947,7 +969,7 @@ function FleetManagement() {
                     <select name="adminId" value={truckForm.adminId} onChange={(event) => setTruckForm({ ...truckForm, adminId: event.target.value })}>
                       <option value="">Unassigned</option>
                       {selectedTruck?.adminId && !admins.some((admin) => admin.id === selectedTruck.adminId) && (
-                        <option value={selectedTruck.adminId} disabled>{selectedTruck.admin?.fullName || 'Inactive admin'} · currently assigned</option>
+                        <option value={selectedTruck.adminId} disabled>{selectedTruck.admin?.fullName || 'Inactive admin'} Â· currently assigned</option>
                       )}
                       {admins.map((admin) => <option key={admin.id} value={admin.id}>{admin.fullName}</option>)}
                     </select>
@@ -961,17 +983,22 @@ function FleetManagement() {
                   )}
                 </div>
                 <div className="admin-actions">
-                  <button className="admin-button" disabled={saving}>{saving ? 'Saving…' : selectedTruckId ? 'Save truck changes' : 'Register truck'}</button>
+                  <button className="admin-button" disabled={saving}>{saving ? 'Savingâ€¦' : selectedTruckId ? 'Save truck changes' : 'Register truck'}</button>
                   {selectedTruckId && <button type="button" className="admin-button admin-button--quiet" onClick={() => selectTruck('')}>Cancel edit</button>}
                 </div>
-              </form>
+                  </form>
+                </div>
+              </ModalDialog>
             ) : (
-              <form className="admin-form admin-form--wide" onSubmit={submitRoute}>
-                <h4>{selectedRouteId ? 'Update collection route' : 'Create collection route'}</h4>
+              routeFormOpen && <ModalDialog titleId="fleet-route-form-title" onClose={() => !saving && setRouteFormOpen(false)} className="app-modal--fleet-route">
+                <div className="admin-truck-manage-dialog">
+                  <p className="admin-truck-manage-dialog__eyebrow">Fleet configuration</p>
+                  <h2 id="fleet-route-form-title">{selectedRouteId ? 'Update collection route' : 'Create collection route'}</h2>
+                  <form className="admin-form admin-form--wide" onSubmit={submitRoute}>
                 <label>Existing route
                   <select value={selectedRouteId} onChange={(event) => selectRoute(event.target.value)}>
                     <option value="">Create a new route</option>
-                    {routes.map((route) => <option key={route.id} value={route.id}>{route.name}{route.isActive ? '' : ' · inactive'}</option>)}
+                    {routes.map((route) => <option key={route.id} value={route.id}>{route.name}{route.isActive ? '' : ' Â· inactive'}</option>)}
                   </select>
                 </label>
                 <label>Route name<input name="name" value={routeForm.name} onChange={(event) => setRouteForm({ ...routeForm, name: event.target.value })} required minLength="2" maxLength="120" /></label>
@@ -1062,9 +1089,9 @@ function FleetManagement() {
                                   </select>
                                 </label>
                               )}
-                              {docxImporting && <p className="admin-panel-note" role="status">Reading the route sheet on this device…</p>}
+                              {docxImporting && <p className="admin-panel-note" role="status">Reading the route sheet on this deviceâ€¦</p>}
                               {docxImportNotice && <p className="admin-panel-note" role="status">{docxImportNotice}</p>}
-                              <label htmlFor="route-street-list">Ordered streets · separate names with commas or new lines</label>
+                              <label htmlFor="route-street-list">Ordered streets Â· separate names with commas or new lines</label>
                               <textarea
                                 id="route-street-list"
                                 rows="5"
@@ -1096,7 +1123,7 @@ function FleetManagement() {
                           </div>
                           <div className="admin-actions">
                             <button type="button" className="admin-button admin-button--quiet" onClick={loadRoads} disabled={roadLoading || !roadMapReady}>
-                              {roadLoading ? 'Loading mapped streets…' : roadNetwork.length ? 'Reload mapped streets' : 'Load mapped streets'}
+                              {roadLoading ? 'Loading mapped streetsâ€¦' : roadNetwork.length ? 'Reload mapped streets' : 'Load mapped streets'}
                             </button>
                             {selectedRoads.length > 0 && (
                               <button type="button" className="admin-button admin-button--quiet" onClick={resetRouteSelection}>
@@ -1131,7 +1158,7 @@ function FleetManagement() {
                   <small>Stops are managed in route order. Coordinates are optional and used only when a public map is available.</small>
                 </fieldset>}
                 <div className="admin-actions">
-                  <button className="admin-button" disabled={saving || (!selectedRouteId && guidedRouteBuilding && !selectedRoads.length)}>{saving ? 'Saving…' : selectedRouteId ? 'Save route changes' : 'Create route'}</button>
+                  <button className="admin-button" disabled={saving || (!selectedRouteId && guidedRouteBuilding && !selectedRoads.length)}>{saving ? 'Savingâ€¦' : selectedRouteId ? 'Save route changes' : 'Create route'}</button>
                   {selectedRouteId && <button type="button" className="admin-button admin-button--quiet" onClick={() => selectRoute('')}>New route</button>}
                   {selectedRouteId && (
                     <button
@@ -1147,7 +1174,9 @@ function FleetManagement() {
                     </button>
                   )}
                 </div>
-              </form>
+                  </form>
+                </div>
+              </ModalDialog>
             )}
           </div>
         )}
@@ -1162,7 +1191,7 @@ function FleetManagement() {
             <div>
               <p className="admin-truck-manage-dialog__eyebrow">Truck management</p>
               <h2 id="fleet-truck-manage-title">{managedTruck.truckId}</h2>
-              <p>{managedTruck.plateNumber} · {managedTruck.vehicleType}</p>
+              <p>{managedTruck.plateNumber} Â· {managedTruck.vehicleType}</p>
             </div>
             <div className="admin-truck-manage__status">
               <label>Truck status
@@ -1182,12 +1211,12 @@ function FleetManagement() {
                 disabled={saving || (statusSelection[managedTruck.id] || managedTruck.status) === managedTruck.status}
                 onClick={() => updateTruckStatus(managedTruck.id, statusSelection[managedTruck.id] || managedTruck.status)}
               >
-                {saving ? 'Saving…' : 'Save truck status'}
+                {saving ? 'Savingâ€¦' : 'Save truck status'}
               </button>
             </div>
             {managedTicket && (
               <div className="admin-truck-manage__position">
-                <label>Current position · {managedTicket.route?.name || 'Assigned route'}
+                <label>Current position Â· {managedTicket.route?.name || 'Assigned route'}
                   <select
                     value={managedStopId}
                     onChange={(event) => setPositionSelection((current) => ({ ...current, [managedTicket.id]: event.target.value }))}
@@ -1198,11 +1227,11 @@ function FleetManagement() {
                   </select>
                 </label>
                 <button type="button" className="admin-button" disabled={!managedStopId || saving} onClick={() => setTripPosition(managedTicket, managedStopId)}>
-                  {saving ? 'Saving…' : 'Set truck position'}
+                  {saving ? 'Savingâ€¦' : 'Set truck position'}
                 </button>
               </div>
             )}
-            {managedTicket && <p className="admin-panel-note">Any admin can set this truck’s current stop. Only the assigned admin can record QR check-ins.</p>}
+            {managedTicket && <p className="admin-panel-note">Any admin can set this truckâ€™s current stop. Only the assigned admin can record QR check-ins.</p>}
             {managedTicket && (
               <div className="admin-truck-manage__position">
                 <label>Change route
@@ -1225,7 +1254,7 @@ function FleetManagement() {
                   disabled={saving || !routeChangeSelection[managedTicket.id]}
                   onClick={() => changeTripRoute(managedTicket, routeChangeSelection[managedTicket.id])}
                 >
-                  {saving ? 'Saving…' : 'Change route'}
+                  {saving ? 'Savingâ€¦' : 'Change route'}
                 </button>
                 <button
                   type="button"
@@ -1252,12 +1281,12 @@ function FleetManagement() {
               <p className="admin-truck-manage-dialog__eyebrow">Admin dispatch confirmation</p>
               <h2 id="fleet-dispatch-confirm-title">Confirm truck and route</h2>
               <dl className="admin-request-summary">
-                <div><dt>Truck</dt><dd>{selectedDispatchTruck.truckId} · {selectedDispatchTruck.plateNumber}</dd></div>
+                <div><dt>Truck</dt><dd>{selectedDispatchTruck.truckId} Â· {selectedDispatchTruck.plateNumber}</dd></div>
                 <div><dt>Vehicle</dt><dd>{selectedDispatchTruck.vehicleType}</dd></div>
-                <div><dt>Driver and crew</dt><dd>{[selectedDispatchTruck.driverName, selectedDispatchTruck.crew].filter(Boolean).join(' · ') || 'Not recorded'}</dd></div>
-                <div><dt>Route</dt><dd>{selectedDispatchRoute.name}{selectedDispatchRoute.description ? ` · ${selectedDispatchRoute.description}` : ''}</dd></div>
+                <div><dt>Driver and crew</dt><dd>{[selectedDispatchTruck.driverName, selectedDispatchTruck.crew].filter(Boolean).join(' Â· ') || 'Not recorded'}</dd></div>
+                <div><dt>Route</dt><dd>{selectedDispatchRoute.name}{selectedDispatchRoute.description ? ` Â· ${selectedDispatchRoute.description}` : ''}</dd></div>
                 <div><dt>Stops</dt><dd>{selectedDispatchRoute.checkpoints?.length
-                  ? selectedDispatchRoute.checkpoints.map((stop) => stop.streetName).join(' → ')
+                  ? selectedDispatchRoute.checkpoints.map((stop) => stop.streetName).join(' â†’ ')
                   : 'No route stops configured'}</dd></div>
                 <div><dt>Guide</dt><dd>{selectedDispatchGuide?.fullName || 'Not assigned'}</dd></div>
                 <div><dt>Estimated arrival</dt><dd>{tripEstimatedArrival
@@ -1265,12 +1294,12 @@ function FleetManagement() {
                   : 'Live GPS tracking when the Guide starts it'}</dd></div>
               </dl>
               {error && <p className="admin-message admin-message--error" role="alert">{error}</p>}
-              <p>Confirming starts the trip. The Guide’s phone cannot send locations before this active trip exists.</p>
+              <p>Confirming starts the trip. The Guideâ€™s phone cannot send locations before this active trip exists.</p>
             </div>
             <div className="admin-actions admin-route-confirm-dialog__actions">
               <button type="button" className="admin-button admin-button--quiet" disabled={saving} onClick={() => setPendingDispatch(false)}>Back to dispatch form</button>
               <button type="button" className="admin-button" disabled={saving} onClick={confirmDispatch}>
-                {saving ? 'Starting route…' : 'Confirm and start route'}
+                {saving ? 'Starting routeâ€¦' : 'Confirm and start route'}
               </button>
             </div>
           </div>
@@ -1297,7 +1326,7 @@ function FleetManagement() {
             <div className="admin-actions admin-route-confirm-dialog__actions">
               <button type="button" className="admin-button admin-button--quiet" disabled={saving} onClick={() => setPendingTripAction(null)}>Keep current route</button>
               <button type="button" className="admin-button admin-button--danger" disabled={saving} onClick={confirmTripAction}>
-                {saving ? 'Applying…' : pendingTripAction.type === 'change' ? 'Confirm route change' : 'Confirm removal'}
+                {saving ? 'Applyingâ€¦' : pendingTripAction.type === 'change' ? 'Confirm route change' : 'Confirm removal'}
               </button>
             </div>
           </div>
@@ -1312,7 +1341,7 @@ function FleetManagement() {
           <div className="admin-truck-manage-dialog admin-route-confirm-dialog">
             <div>
               <p className="admin-truck-manage-dialog__eyebrow">Confirm route deletion</p>
-              <h2 id="fleet-route-delete-title">Delete “{pendingRouteDelete.name}”?</h2>
+              <h2 id="fleet-route-delete-title">Delete â€œ{pendingRouteDelete.name}â€?</h2>
               <p>
                 This permanently deletes the route and its checkpoints. Historical trip records remain, but will no longer be linked to this route. Routes assigned to an active trip cannot be deleted.
               </p>
@@ -1321,7 +1350,7 @@ function FleetManagement() {
             <div className="admin-actions admin-route-confirm-dialog__actions">
               <button type="button" className="admin-button admin-button--quiet" disabled={saving} onClick={() => setPendingRouteDelete(null)}>Cancel</button>
               <button type="button" className="admin-button admin-button--danger" disabled={saving} onClick={confirmRouteDelete}>
-                {saving ? 'Deleting…' : 'Delete route'}
+                {saving ? 'Deletingâ€¦' : 'Delete route'}
               </button>
             </div>
           </div>
@@ -1336,10 +1365,10 @@ function FleetManagement() {
           <div className="admin-truck-manage-dialog admin-route-history-dialog">
             <div>
               <p className="admin-truck-manage-dialog__eyebrow">Fleet history</p>
-              <h2 id="fleet-route-history-title">Route changes · {routeHistoryTruck.truckId}</h2>
+              <h2 id="fleet-route-history-title">Route changes Â· {routeHistoryTruck.truckId}</h2>
               <p>{routeHistoryTruck.plateNumber}</p>
             </div>
-            {routeHistoryLoading && <p role="status">Loading route-change history…</p>}
+            {routeHistoryLoading && <p role="status">Loading route-change historyâ€¦</p>}
             {routeHistoryError && <p className="admin-message admin-message--error" role="alert">{routeHistoryError}</p>}
             {!routeHistoryLoading && !routeHistoryError && !routeHistory.length && (
               <p>No route changes have been recorded for this truck.</p>
@@ -1348,8 +1377,8 @@ function FleetManagement() {
               <ol className="admin-route-history">
                 {routeHistory.map((change) => (
                   <li key={change.id}>
-                    <div><strong>{change.previousRoute} → {change.nextRoute}</strong><time dateTime={change.changedAt}>{new Date(change.changedAt).toLocaleString()}</time></div>
-                    <small>{change.previousTripNo} → {change.nextTripNo} · Changed by {change.changedBy}</small>
+                    <div><strong>{change.previousRoute} â†’ {change.nextRoute}</strong><time dateTime={change.changedAt}>{new Date(change.changedAt).toLocaleString()}</time></div>
+                    <small>{change.previousTripNo} â†’ {change.nextTripNo} Â· Changed by {change.changedBy}</small>
                   </li>
                 ))}
               </ol>
@@ -1362,3 +1391,4 @@ function FleetManagement() {
 }
 
 export default FleetManagement
+

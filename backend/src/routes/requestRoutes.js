@@ -17,7 +17,13 @@ const definitions = {
 }
 
 const idSchema = z.object({ id: z.string().uuid() })
-const querySchema = paginationSchema.extend({ status: z.enum(['SUBMITTED', 'UNDER_REVIEW', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED']).optional() })
+const querySchema = paginationSchema.extend({
+  status: z.enum(['SUBMITTED', 'UNDER_REVIEW', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED']).optional(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+    const parsed = new Date(`${value}T00:00:00.000Z`)
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+  }, 'Date must be a valid calendar date.').optional(),
+})
 
 export function createRequestRouter(path) {
   const [kind, bodySchema, fields] = definitions[path]

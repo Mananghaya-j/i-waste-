@@ -39,9 +39,11 @@
 
 .site-admin-view-switch {
   display: inline-flex;
+  width: 36px;
   min-height: 34px;
+  justify-content: center;
   align-items: center;
-  padding: 0 0.75em;
+  padding: 0;
   border: 1px solid #d5e7d9;
   border-radius: 999px;
   color: #0f5a3c;
@@ -51,6 +53,9 @@
   text-decoration: none;
   white-space: nowrap;
 }
+.site-admin-view-switch svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.site-admin-view-switch:hover { background: #e1f4e6; }
+.site-admin-view-switch:focus-visible { outline: 3px solid #f2b94b; outline-offset: 3px; }
 
 .site-header.site-header--scrolled .site-admin-view-switch {
   border-color: #b7ee85;

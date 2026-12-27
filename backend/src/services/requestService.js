@@ -120,6 +120,12 @@ export async function listRequests(kind, req) {
   const { skip, take, page, limit } = pagination(req.query)
   const where = {}
   if (req.query.status) where.status = req.query.status
+  if (req.query.date) {
+    const start = new Date(`${req.query.date}T00:00:00.000Z`)
+    const end = new Date(start)
+    end.setUTCDate(end.getUTCDate() + 1)
+    where.createdAt = { gte: start, lt: end }
+  }
   const canManage = ['ADMIN', 'SUPER_ADMIN'].includes(req.user.role)
   if (!canManage) where.requesterId = req.user.id
   const [data, total] = await prisma.$transaction([

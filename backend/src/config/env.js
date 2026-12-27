@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 const schema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  DEV_ADMIN_AUTH_BYPASS: z.enum(['true', 'false']).default('false'),
   PORT: z.coerce.number().int().min(1).max(65535).default(4000),
   DATABASE_URL: z.string().url(),
   GUIDE_LIVE_DB_PATH: z.string().min(1).optional(),
@@ -33,6 +34,9 @@ const schema = z.object({
 const result = schema.safeParse(process.env)
 if (!result.success) {
   throw new Error(`Invalid environment configuration: ${result.error.issues.map((issue) => issue.path.join('.')).join(', ')}`)
+}
+if (result.data.DEV_ADMIN_AUTH_BYPASS === 'true' && result.data.NODE_ENV !== 'development') {
+  throw new Error('DEV_ADMIN_AUTH_BYPASS is only available when NODE_ENV=development')
 }
 
 const clientOrigins = result.data.CLIENT_URL ?? result.data.FRONTEND_ORIGINS
@@ -81,6 +85,7 @@ if (result.data.NODE_ENV === 'production') {
 
 export const env = {
   ...result.data,
+  DEV_ADMIN_AUTH_BYPASS: result.data.DEV_ADMIN_AUTH_BYPASS === 'true',
   FRONTEND_ORIGINS: [...new Set([...clientOriginList, ...nativeAppOrigins])],
   NATIVE_APP_ORIGINS: nativeAppOrigins,
   UPLOAD_DIR: result.data.UPLOAD_DIR || './src/uploads',
