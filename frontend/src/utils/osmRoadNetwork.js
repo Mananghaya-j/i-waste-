@@ -133,6 +133,7 @@ function makeRoadSegments(elements) {
     const name = (tags.name || tags.ref || '').trim()
     const highway = tags.highway || ''
     const accessRestricted = deniedByAccess(tags)
+    const truckSuitable = TRUCK_HIGHWAYS.has(highway) && !accessRestricted
     const restricted = !TRUCK_HIGHWAYS.has(highway) || accessRestricted
     const cuts = [0]
     for (let index = 1; index < way.nodes.length - 1; index += 1) {
@@ -147,14 +148,15 @@ function makeRoadSegments(elements) {
         .map(({ lat, lon }) => [lat, lon])
       return {
         id: `${way.id}:${partIndex}`,
-        name: name || 'Unnamed road',
+        name,
         wayId: String(way.id),
         waySegmentIndex: partIndex,
         nodeIds: way.nodes.slice(startIndex, endIndex + 1).map(String),
         coordinates,
         restricted,
-        displayable: Boolean(name) || accessRestricted,
+        displayable: Boolean(name) || accessRestricted || truckSuitable,
         selectable: Boolean(name) && !restricted,
+        routeSelectable: Boolean(name) || truckSuitable,
         direction: oneWayDirection(tags),
       }
     }).filter((segment) => segment.coordinates.length > 1)
@@ -179,8 +181,12 @@ function orientFromNode(road, nodeId) {
   return null
 }
 
+function canSelectRouteRoad(road) {
+  return Boolean(road?.selectable || road?.routeSelectable)
+}
+
 export function orientStartingRoad(road, clickedPosition) {
-  if (!road?.selectable) return null
+  if (!canSelectRouteRoad(road)) return null
   if (road.direction !== 0) {
     return orientFromNode(road, road.direction === 1
       ? road.nodeIds[0]
@@ -200,13 +206,48 @@ export function connectedRoadOptions(roads, selectedRoads) {
   if (!selectedRoads.length) return []
   const endpoint = selectedRoads[selectedRoads.length - 1].endNodeId
   return roads
-    .filter((road) => road.selectable)
+    .filter(canSelectRouteRoad)
     .map((road) => orientFromNode(road, endpoint))
     .filter(Boolean)
     .sort((left, right) => left.name.localeCompare(right.name))
 }
 
-export function closestRoadStart(roads, position, maxDistance = 150) {
+export function connectedRoadSegmentsByName(roads, selectedRoad) {
+  const streetName = normalizeStreetName(selectedRoad?.name || '')
+  if (!streetName || !Array.isArray(roads)) return []
+
+  const matchingRoads = roads.filter((road) =>
+    normalizeStreetName(road.name || '') === streetName &&
+    Array.isArray(road.nodeIds) &&
+    road.nodeIds.length > 1)
+  const selectedId = selectedRoad.sourceId || selectedRoad.id
+  const start = matchingRoads.find((road) => road.id === selectedId)
+  if (!start) return []
+
+  const roadsByNode = new Map()
+  for (const road of matchingRoads) {
+    for (const nodeId of road.nodeIds) {
+      if (!roadsByNode.has(nodeId)) roadsByNode.set(nodeId, [])
+      roadsByNode.get(nodeId).push(road)
+    }
+  }
+
+  const connectedIds = new Set([start.id])
+  const pending = [start]
+  while (pending.length) {
+    const current = pending.pop()
+    for (const nodeId of current.nodeIds) {
+      for (const adjacent of roadsByNode.get(nodeId) || []) {
+        if (connectedIds.has(adjacent.id)) continue
+        connectedIds.add(adjacent.id)
+        pending.push(adjacent)
+      }
+    }
+  }
+  return matchingRoads.filter((road) => connectedIds.has(road.id))
+}
+
+export function closestRoadStart(roads, position, maxDistance = 150, allowRestricted = false) {
   if (
     !Array.isArray(position) ||
     position.length < 2 ||
@@ -221,7 +262,7 @@ export function closestRoadStart(roads, position, maxDistance = 150) {
 
   let closest = null
   for (const road of roads) {
-    if (!road.selectable) continue
+    if (!road.selectable && !(allowRestricted && road.routeSelectable)) continue
     const lastIndex = road.nodeIds.length - 1
     for (let index = 0; index <= lastIndex; index += 1) {
       const distance = distanceMeters(position, road.coordinates[index])
@@ -258,21 +299,28 @@ export function closestRoadStart(roads, position, maxDistance = 150) {
   return closest
 }
 
-export function connectRoadSelection(roads, selectedRoads, selectedRoad, startPosition = null, clickedPosition = null) {
+export function connectRoadSelection(
+  roads,
+  selectedRoads,
+  selectedRoad,
+  startPosition = null,
+  clickedPosition = null,
+  allowRestrictedStart = false,
+) {
   if (!Array.isArray(roads) || !Array.isArray(selectedRoads) || !selectedRoad?.id) {
     return { roads: [], reason: 'ROAD_UNAVAILABLE' }
   }
 
   const targetId = selectedRoad.sourceId || selectedRoad.id
   const target = roads.find((road) => road.id === targetId)
-  if (!target?.selectable) return { roads: [], reason: 'ROAD_UNAVAILABLE' }
+  if (!canSelectRouteRoad(target)) return { roads: [], reason: 'ROAD_UNAVAILABLE' }
   const sectionsByWay = indexWaySections(roads)
   const variants = wayVariants(roads, target, sectionsByWay)
   if (!variants.length) return { roads: [], reason: 'ROAD_UNAVAILABLE' }
 
   let currentRoute = selectedRoads
   if (!currentRoute.length && startPosition) {
-    const start = closestRoadStart(roads, startPosition)
+    const start = closestRoadStart(roads, startPosition, 150, allowRestrictedStart)
     if (!start) return { roads: [], reason: 'NO_START_ROAD' }
     currentRoute = [start]
   }
@@ -315,7 +363,33 @@ export function connectRoadSelection(roads, selectedRoads, selectedRoad, startPo
   return { roads: [], reason: exceedsLimit ? 'ROUTE_LIMIT' : 'NO_MAPPED_CONNECTION' }
 }
 
-function normalizeStreetName(name) {
+export function removeRoadFromSelection(roads, selectedRoads, selectedRoad) {
+  if (!Array.isArray(roads) || !Array.isArray(selectedRoads) || !selectedRoad?.id) {
+    return { roads: [], reason: 'ROAD_UNAVAILABLE' }
+  }
+  const removedId = selectedRoad.sourceId || selectedRoad.id
+  const remaining = selectedRoads.filter((road) => (road.sourceId || road.id) !== removedId)
+  if (remaining.length === selectedRoads.length) return { roads: selectedRoads, reason: 'ROAD_NOT_SELECTED' }
+  if (remaining.length < 2) return { roads: remaining }
+
+  const blockedRoadIds = new Set(selectedRoads.map((road) => road.sourceId || road.id))
+  const adjacency = buildRoadAdjacency(roads)
+  const repaired = [remaining[0]]
+  for (const nextRoad of remaining.slice(1)) {
+    const previousRoad = repaired[repaired.length - 1]
+    if (previousRoad.endNodeId !== nextRoad.startNodeId) {
+      const paths = shortestRoadPaths(adjacency, previousRoad.endNodeId, blockedRoadIds)
+      const connector = paths.pathTo(nextRoad.startNodeId)
+      if (!connector) return { roads: [], reason: 'NO_MAPPED_CONNECTION' }
+      repaired.push(...connector)
+    }
+    repaired.push(nextRoad)
+    if (repaired.length > MAX_ROUTE_ROADS) return { roads: [], reason: 'ROUTE_LIMIT' }
+  }
+  return { roads: repaired }
+}
+
+export function normalizeStreetName(name) {
   return name
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
@@ -392,7 +466,7 @@ function roadLength(road) {
 function indexWaySections(roads) {
   const sectionsByWay = new Map()
   for (const road of roads) {
-    if (!road.selectable || !road.wayId) continue
+    if (!canSelectRouteRoad(road) || !road.wayId) continue
     if (!sectionsByWay.has(road.wayId)) sectionsByWay.set(road.wayId, [])
     sectionsByWay.get(road.wayId).push(road)
   }
@@ -436,7 +510,7 @@ function buildRoadAdjacency(roads) {
   }
 
   for (const road of roads) {
-    if (!road.selectable || road.nodeIds.length < 2) continue
+    if (!canSelectRouteRoad(road) || road.nodeIds.length < 2) continue
     if (road.direction >= 0) add(orientRoad(road))
     if (road.direction <= 0) add(orientRoad(road, true))
   }
@@ -482,7 +556,7 @@ function nearestRoadSections(roads, position, maxDistance = 150) {
   let closestDistance = Infinity
   let sections = []
   for (const road of roads) {
-    if (!road.selectable) continue
+    if (!canSelectRouteRoad(road)) continue
     const distance = road.coordinates.reduce((closest, coordinate) =>
       Math.min(closest, distanceMeters(position, coordinate)), Infinity)
     if (distance > maxDistance) continue
@@ -512,7 +586,7 @@ export function mapOrderedStreetList(roads, streetNames, startPosition = null) {
   }
 
   const matches = streetNames.map((name) =>
-    roads.filter((road) => road.selectable && roadNameMatches(name, road.name)))
+    roads.filter((road) => canSelectRouteRoad(road) && roadNameMatches(name, road.name)))
   const ambiguous = streetNames.flatMap((name, index) =>
     distinctWayTargets(matches[index]).length > 1
       ? [{ name, count: distinctWayTargets(matches[index]).length }]
@@ -660,7 +734,7 @@ function nearestRoadNode(roads, position, maxDistance) {
   }
   let closest = null
   for (const road of roads) {
-    if (!road.selectable) continue
+    if (!canSelectRouteRoad(road)) continue
     road.nodeIds.forEach((nodeId, index) => {
       const distance = distanceMeters(position, road.coordinates[index])
       if (distance <= maxDistance && (!closest || distance < closest.distanceMeters)) {
@@ -678,22 +752,23 @@ function nearestRoadNode(roads, position, maxDistance) {
 
 export function routeCheckpointsFromRoads(roads, selectedStart = null) {
   if (!roads.length) return []
-  const firstRoad = roads[0]
+  const namedRoads = roads.filter((road) => road.name?.trim())
+  const firstRoad = namedRoads[0]
   const selectedPosition = selectedStart?.position
   const hasSelectedPosition = Array.isArray(selectedPosition) &&
     selectedPosition.length >= 2 &&
     selectedPosition.every(Number.isFinite) &&
     Math.abs(selectedPosition[0]) <= 90 &&
     Math.abs(selectedPosition[1]) <= 180
-  const [startLatitude, startLongitude] = hasSelectedPosition
-    ? selectedPosition
-    : firstRoad.coordinates[0]
+  const startName = selectedStart?.displayName?.split(',')[0]?.trim().slice(0, 160) || firstRoad?.name
+  if (!startName) return []
+  const [startLatitude, startLongitude] = hasSelectedPosition ? selectedPosition : firstRoad.coordinates[0]
   const start = {
-    streetName: selectedStart?.displayName?.split(',')[0]?.trim().slice(0, 160) || firstRoad.name,
+    streetName: startName,
     latitude: String(startLatitude),
     longitude: String(startLongitude),
   }
-  const stops = roads.map((road) => {
+  const stops = namedRoads.map((road) => {
     const [latitude, longitude] = road.coordinates[road.coordinates.length - 1]
     return {
       streetName: road.name,

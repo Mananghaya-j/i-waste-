@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useLocation } from 'react-router-dom'
 import ServicePageLayout, { FileUpload, ServiceSuccess } from '../layouts/ServicePageLayout.jsx'
 import ReportTypePicker from '../components/ReportTypePicker.jsx'
 import ReportsHero from '../components/ReportsHero.jsx'
@@ -25,7 +26,11 @@ const REPORTS_STYLES = `
 `
 
 export default function EnvironmentalReportsPage() {
-  const [form, setForm] = useState(EMPTY_FORM)
+  const location = useLocation()
+  const [form, setForm] = useState(() => ({
+    ...EMPTY_FORM,
+    anonymous: Boolean(location.state?.anonymousReport),
+  }))
   const [request, setRequest] = useState(null)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -59,7 +64,7 @@ export default function EnvironmentalReportsPage() {
   }
 
   function reset() {
-    setForm(EMPTY_FORM)
+    setForm({ ...EMPTY_FORM, anonymous: Boolean(location.state?.anonymousReport) })
     setRequest(null)
     setError('')
   }

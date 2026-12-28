@@ -13,6 +13,7 @@ import {
   flushGuideLocationQueue,
 } from '../services/guideLiveTracking.js'
 import { shouldSendGuidePing } from '../utils/guideTracking.js'
+import { nearestRouteCheckpointIndex } from '../utils/tracking.js'
 import brandLogo from '../assets/i-WASTE-logo.svg'
 import '../styles/guideTracking.css'
 
@@ -275,8 +276,11 @@ export default function GuideTrackingPage() {
     }
   }, [user?.id, user?.role])
 
+  const mapRoutes = routeForMap(trip?.route)
   const position = trip ? localPosition || tripPosition(trip) : null
-  const mapTruck = position
+  const isPositionNearRoute = position &&
+    nearestRouteCheckpointIndex(mapRoutes[0]?.stops, position) >= 0
+  const mapTruck = isPositionNearRoute
     ? [{ position, title: `Truck ${trip.truck.truckId}`, subtitle: `${trip.route?.name || 'Assigned route'} · Guide GPS` }]
     : []
 
@@ -350,10 +354,14 @@ export default function GuideTrackingPage() {
             </section>
             <section className="guide-card" aria-labelledby="guide-map-title">
               <div className="guide-map-heading">
-                <div><h2 id="guide-map-title">Route map</h2><p>{position ? 'Showing the latest device GPS position.' : 'Your truck position will appear after the first GPS update.'}</p></div>
+                <div><h2 id="guide-map-title">Route map</h2><p>{position
+                  ? isPositionNearRoute
+                    ? 'Showing the latest device GPS position near your assigned route.'
+                    : 'Your location is hidden unless it is within 50 m of a mapped route point.'
+                  : 'Your truck position will appear after the first GPS update.'}</p></div>
                 <span className={`guide-live-dot${gpsActive ? ' guide-live-dot--active' : ''}`}>{gpsActive ? 'LIVE' : 'WAITING'}</span>
               </div>
-              <RouteMap routes={routeForMap(trip.route)} trucks={mapTruck} />
+              <RouteMap routes={mapRoutes} trucks={mapTruck} />
             </section>
           </>
         )}

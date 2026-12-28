@@ -344,7 +344,7 @@
   cursor: pointer;
 }
 .community-contents button:hover { color: #145c3a; }
-.community-contents button[aria-current='true'] {
+.community-contents button[aria-selected='true'] {
   padding-inline: 0.5em;
   border-radius: 6px;
   color: #145c3a;

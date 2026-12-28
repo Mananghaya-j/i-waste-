@@ -76,6 +76,14 @@ export function nearestRouteCheckpointIndex(streets = [], position, maxDistance 
   return nearestIndex
 }
 
+export function guideLocationsNearAssignedRoute(locations = [], routeId, streets = []) {
+  if (typeof routeId !== 'string' || !routeId) return []
+  return locations.filter((location) =>
+    location?.route_id === routeId &&
+    nearestRouteCheckpointIndex(streets, [location.lat, location.lng]) >= 0,
+  )
+}
+
 export function nearestRouteId(routes, location) {
   if (!validPosition(location)) return null
 
@@ -149,6 +157,7 @@ export function liveTrackingSnapshot(trips, updatedAt = new Date().toISOString()
       tripNo: trip.tripNo,
       truckId: trip.truck.truckId,
       plateNumber: trip.truck.plateNumber,
+      guideAssigned: Boolean(trip.guideAssigned ?? trip.guideId ?? trip.guide),
       currentStreet,
       lastCheckpointAt: recordedStops.at(-1)?.arrivedAt || null,
       nextStreet: checkpoints.find((stop) => stop.state === 'pending')?.name || null,

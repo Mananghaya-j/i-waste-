@@ -8,6 +8,7 @@ import { useAuth } from '../hooks/useAuth.js'
 import { useGuideLiveLocations } from '../hooks/useGuideLiveLocations.js'
 import {
   estimateArrivals,
+  guideLocationsNearAssignedRoute,
   mergeRouteStreets,
   nearestRouteCheckpointIndex,
   nearestRouteId,
@@ -450,8 +451,7 @@ function ResidentView({
     return { id: route.id, name: route.name, stops: stops.map((stop) => ({ ...stop, routeName: route.name })) }
   })
   const mapTrucks = selectedRoutes.flatMap((route) => {
-    const liveRouteLocations = liveGuideLocations
-      .filter((location) => location.route_id === route.id)
+    const liveRouteLocations = guideLocationsNearAssignedRoute(liveGuideLocations, route.id, route.streets)
       .map((location) => {
         const position = [location.lat, location.lng]
         const currentIndex = nearestRouteCheckpointIndex(route.streets, position)
@@ -466,6 +466,7 @@ function ResidentView({
     return activeTickets
       .filter((ticket) => ticket.routeId === route.id)
       .filter((ticket) => Number.isFinite(ticket.latitude) && Number.isFinite(ticket.longitude))
+      .filter((ticket) => nearestRouteCheckpointIndex(route.streets, [ticket.latitude, ticket.longitude]) >= 0)
       .map((ticket) => {
         const state = tripState(ticket)
         const currentStreet = state.current >= 0 ? route.streets[state.current]?.name : null
@@ -506,11 +507,11 @@ function ResidentView({
             <h2 id="live-map-title">Live collection map</h2>
             <p className="t2-sub" role="status">
               {mapTrucks.length
-                ? 'Truck icons show live positions.'
+                ? 'Truck icons show live positions only while the Guide is within 50 m of a mapped route point.'
                 : selectedRoutes.length
                   ? liveGuideError
                     ? 'Live truck location is temporarily unavailable.'
-                    : 'No truck is sharing its location on these routes right now.'
+                    : 'No Guide is sharing a location within 50 m of a mapped route point on these routes.'
                   : routes.length
                     ? 'Choose a route, or show your location to find the closest one.'
                     : 'No collection routes are available yet. Please check back later.'}
@@ -576,7 +577,7 @@ function ResidentView({
                         ticket={ticket}
                         route={route}
                         tickets={tickets}
-                        liveLocation={liveGuideLocations.find((location) => location.route_id === route.id)}
+                        liveLocation={guideLocationsNearAssignedRoute(liveGuideLocations, route.id, route.streets)[0]}
                       />
                   ))}
             </article>

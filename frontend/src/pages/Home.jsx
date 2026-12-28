@@ -6,7 +6,11 @@ import { getActiveTrips, getCommunityContent, getDashboardData, joinCommunityEve
 import { watchTrackingUpdates } from '../services/authApi.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { useGuideLiveLocations } from '../hooks/useGuideLiveLocations.js'
-import { liveTrackingSnapshot } from '../utils/tracking.js'
+import {
+  guideLocationsNearAssignedRoute,
+  liveTrackingSnapshot,
+  nearestRouteCheckpointIndex,
+} from '../utils/tracking.js'
 import AppStartupLoader from '../components/AppStartupLoader.jsx'
 import HomeHero from '../components/HomeHero.jsx'
 
@@ -595,22 +599,56 @@ export default function Home() {
 
   const activeRoute = liveTracking ? liveTracking.activeRoute : dashboard?.activeRoute
   const { locations: liveGuideLocations, error: liveGuideError } = useGuideLiveLocations(Boolean(activeRoute?.routeId))
-  const liveRouteTrucks = liveGuideLocations
-    .filter((location) => location.route_id === activeRoute?.routeId)
-    .map((location) => ({
-      position: [location.lat, location.lng],
+  const activeRouteCheckpoints = activeRoute?.checkpoints || []
+  const routeGuideLocations = activeRoute?.guideAssigned
+    ? liveGuideLocations.filter((location) => location.route_id === activeRoute.routeId)
+    : []
+  const currentGuideLocation = routeGuideLocations[0]
+  const currentGuidePosition = currentGuideLocation
+    ? [currentGuideLocation.lat, currentGuideLocation.lng]
+    : activeRoute?.guideAssigned ? activeRoute.truckPosition : null
+  const currentCheckpointIndex = activeRoute?.guideAssigned
+    ? nearestRouteCheckpointIndex(activeRouteCheckpoints, currentGuidePosition)
+    : -1
+  const currentRecordedStop = currentCheckpointIndex >= 0
+    ? activeRouteCheckpoints[currentCheckpointIndex]?.name || null
+    : null
+  const isNearActiveRoute = (position) =>
+    nearestRouteCheckpointIndex(activeRouteCheckpoints, position) >= 0
+  const liveRouteTrucks = guideLocationsNearAssignedRoute(
+    routeGuideLocations,
+    activeRoute?.routeId,
+    activeRouteCheckpoints,
+  ).map((location) => {
+    const position = [location.lat, location.lng]
+    const checkpointIndex = nearestRouteCheckpointIndex(activeRouteCheckpoints, position)
+    const currentStreet = checkpointIndex >= 0 ? activeRouteCheckpoints[checkpointIndex].name : null
+    return {
+      position,
       title: 'Collection truck',
-      subtitle: 'Guide GPS · Live',
-    }))
+      subtitle: currentStreet ? `Guide GPS · ${currentStreet}` : 'Guide GPS · Live',
+    }
+  })
+  const fallbackTruckPosition = routeGuideLocations.length === 0 &&
+    activeRoute?.guideAssigned &&
+    isNearActiveRoute(activeRoute.truckPosition)
+    ? activeRoute.truckPosition
+    : null
   const mapTrucks = liveRouteTrucks.length
     ? liveRouteTrucks
-    : activeRoute?.truckPosition
+    : fallbackTruckPosition
       ? [{
-        position: activeRoute.truckPosition,
+        position: fallbackTruckPosition,
         title: `Truck ${activeRoute.truckId}`,
-        subtitle: activeRoute.currentStreet ? `Guide GPS · ${activeRoute.currentStreet}` : 'Guide GPS',
+        subtitle: currentRecordedStop ? `Guide GPS · ${currentRecordedStop}` : 'Guide GPS',
       }]
       : []
+  const displayedCheckpoints = activeRouteCheckpoints.map((stop, index) => ({
+    ...stop,
+    state: stop.state === 'done'
+      ? 'done'
+      : index === currentCheckpointIndex ? 'current' : 'pending',
+  }))
   const streetsTotal = liveTracking?.streetsTotal ?? dashboard?.streetsTotal ?? 0
   const streetsDone = liveTracking?.streetsCompleted ?? dashboard?.streetsCompleted ?? 0
   const activeTruckCount = liveTracking?.activeTrucks ?? dashboard?.activeTrucks
@@ -643,14 +681,14 @@ export default function Home() {
                 <h2>Live collection tracker</h2>
                 <span className="v2-pill v2-pill--live"><i aria-hidden="true" />Live · updated {updatedTime}</span>
               </div>
-              <div className="map-window"><RouteMap stops={activeRoute?.checkpoints || []} trucks={mapTrucks} showStopMarkers={false} /></div>
+              <div className="map-window"><RouteMap stops={displayedCheckpoints} trucks={mapTrucks} showStopMarkers={false} /></div>
               <p className="v2-map-hint">
                 {mapTrucks.length
                   ? 'The truck icon shows the Guide’s latest GPS position.'
                   : activeRoute
                     ? liveGuideError
                       ? 'Live Guide GPS is temporarily unavailable.'
-                      : 'Route shown as a line. A truck icon appears when the assigned Guide shares GPS.'
+                      : 'Route shown as a line. A truck icon appears when the assigned Guide is within 50 m of a mapped route point.'
                     : 'No active collection route is currently available.'}
               </p>
             </article>
@@ -667,13 +705,13 @@ export default function Home() {
               <div className="v2-eta">
                 <div>
                   <p>Current recorded stop</p>
-                  <strong>{activeRoute?.currentStreet || 'Not reported'}</strong>
+                  <strong>{currentRecordedStop || 'Currently not available'}</strong>
                 </div>
                 <small>Updated {updatedTime}</small>
               </div>
 
               <ol className="v2-stops">
-                {activeRoute?.checkpoints.slice(0, 3).map((stop) => (
+                {displayedCheckpoints.slice(0, 3).map((stop) => (
                   <li className={stop.state === 'current' ? 'is-now' : stop.state === 'done' ? 'is-last' : 'is-next'} key={stop.name}>
                     <i aria-hidden="true" />
                     <div><p><b>{stop.state === 'current' ? 'Now' : stop.state === 'done' ? 'Done' : 'Upcoming'}</b> · {stop.name}</p></div>

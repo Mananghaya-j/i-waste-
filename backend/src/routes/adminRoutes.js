@@ -30,6 +30,7 @@ router.get('/investigators', requireAdminOrSuperAdmin(), controller.listInvestig
 router.get('/personnel', authorize('ADMIN', 'SUPER_ADMIN'), controller.listPersonnel)
 router.post('/personnel', authorize('ADMIN', 'SUPER_ADMIN'), validate({ body: personnelSchema }), controller.createPersonnel)
 router.patch('/personnel/:id', authorize('ADMIN', 'SUPER_ADMIN'), validate({ params: idParams, body: personnelUpdateSchema }), controller.updatePersonnel)
+router.delete('/personnel/:id', authorize('ADMIN', 'SUPER_ADMIN'), validate({ params: idParams }), controller.deletePersonnel)
 router.get('/settings', authorize('ADMIN', 'SUPER_ADMIN'), controller.settings)
 router.patch('/settings', authorize('ADMIN', 'SUPER_ADMIN'), validate({ body: settingsSchema }), controller.updateSettings)
 router.get('/users/roles', authorize('ADMIN', 'SUPER_ADMIN'), validate({ query: paginationSchema }), controller.listRoleUsers)

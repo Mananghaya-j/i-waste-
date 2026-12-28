@@ -20,6 +20,11 @@ export async function updatePersonnel(req, res) {
   res.json({ data: await adminService.updatePersonnel(req.params.id, req.body, req) })
 }
 
+export async function deletePersonnel(req, res) {
+  await adminService.deletePersonnel(req.params.id, req)
+  res.status(204).end()
+}
+
 export async function listInvestigators(req, res) {
   res.json({ data: await adminService.listInvestigators() })
 }

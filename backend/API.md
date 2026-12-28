@@ -58,7 +58,9 @@ Email verification is currently not required for login. The verification endpoin
 - `GET /dashboard/stats` — admin and super-admin operational request, pending-approval, complaint, and six-month activity counts, plus active-truck IDs and latest recorded streets.
 - `GET /announcements` — public published events, activity schedules, greetings, announcements, memos, and ordinance references. Signed-in residents receive their RSVP status.
 - `POST /announcements/:id/rsvp` — authenticated resident RSVP for a published community event or activity schedule.
-- `POST /community-feedback` — authenticated user submits a suggestion or praise (type plus a 3–2,000 character message); the submission is stored and audited.
+- `POST /community-feedback` — authenticated user submits a suggestion or praise (type plus a 3–2,000 character message); the submission is stored and audited, and active admins receive an alert.
+- `GET /community-feedback?page=1&limit=20` — admin and super-admin paginated feedback inbox, including any saved reply.
+- `PATCH /community-feedback/:id/reply` — admin and super-admin save or update a 3–2,000 character reply; the reply author and time are recorded.
 - `GET /announcements/:id/rsvps?page=1&limit=20` — admin and super-admin paginated attendee names and join times for a community event/activity schedule.
 - `GET /announcements/manage`, `POST /announcements`, `PATCH /announcements/:id`, `DELETE /announcements/:id` — admin and super-admin announcement management. Create/update accepts an optional multipart `image`; an image is public only while linked to a published announcement.
 - `GET /personnel` — admin and super-admin personnel roster.

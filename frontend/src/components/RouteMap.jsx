@@ -62,20 +62,28 @@ function MapResizeHandler() {
 }
 
 // Re-frames the map whenever a different route is shown.
-function FitRoute({ positions, initialPositions }) {
+function FitRoute({ positions, initialPositions, fitOnChange, reframeKey }) {
   const map = useMap()
   const hasFramedInitialPosition = useRef(false)
+  const previousReframeKey = useRef(reframeKey)
   const key = positions.map((p) => p.join(',')).join('|')
   const initialKey = initialPositions.map((p) => p.join(',')).join('|')
 
   useEffect(() => {
+    const routeChanged = previousReframeKey.current !== reframeKey
+    if (!fitOnChange && hasFramedInitialPosition.current && !routeChanged) return
     const target = positions.length ? positions : !hasFramedInitialPosition.current ? initialPositions : []
-    if (!target.length) return
+    if (!target.length) {
+      if (!fitOnChange) hasFramedInitialPosition.current = true
+      previousReframeKey.current = reframeKey
+      return
+    }
     if (target.length > 1) map.fitBounds(target, { padding: [36, 36], maxZoom: 17 })
-    else map.setView(target[0], 15)
+    else if (target.length === 1) map.setView(target[0], 15)
     hasFramedInitialPosition.current = true
+    previousReframeKey.current = reframeKey
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, key, initialKey])
+  }, [fitOnChange, map, key, initialKey, reframeKey])
 
   return null
 }
@@ -195,6 +203,8 @@ export default function RouteMap({
   endLabel = 'Destination',
   showStopMarkers = true,
   focusPositions = [],
+  fitRouteOnChange = true,
+  fitRouteKey = null,
   onRoadSelect,
   onBoundsChange,
   mapClassName = '',
@@ -247,7 +257,12 @@ export default function RouteMap({
         zoomControl={false}
       >
         <MapResizeHandler />
-        <FitRoute positions={staticPositions} initialPositions={initialTruckPositions} />
+        <FitRoute
+          positions={staticPositions}
+          initialPositions={initialTruckPositions}
+          fitOnChange={fitRouteOnChange}
+          reframeKey={fitRouteKey}
+        />
         <FocusMapPositions positions={focusPositions} />
         <MapBoundsReporter onBoundsChange={onBoundsChange} />
         <CenterUserLocationControl position={mappedUserLocation} onRequestLocation={onRequestUserLocation} />
@@ -255,15 +270,16 @@ export default function RouteMap({
         <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" maxZoom={19} />
         {displayedRoads.map((road) => {
           const suggested = suggestedIds.has(road.id)
-          const canSelect = road.selectable && Boolean(onRoadSelect)
+          const canSelect = (road.selectable || road.routeSelectable) && Boolean(onRoadSelect)
+          const roadLabel = road.name || 'Unnamed mapped road'
           return (
             <Polyline
               key={`road-${road.id}`}
               positions={road.coordinates}
               pathOptions={{
-                color: suggested ? '#1677c8' : road.restricted ? '#c62828' : '#68786d',
+                color: suggested ? '#1677c8' : '#68786d',
                 weight: suggested ? 8 : 5,
-                opacity: suggested || road.restricted ? 0.95 : 0.7,
+                opacity: suggested ? 0.95 : 0.7,
                 className: canSelect ? 'route-map-road--selectable' : undefined,
               }}
               eventHandlers={canSelect ? {
@@ -271,20 +287,18 @@ export default function RouteMap({
               } : undefined}
             >
               <Tooltip sticky className="route-map-street-tooltip">
-                {road.name}
+                {roadLabel}
                 {suggested
                   ? ' · Suggested connection'
-                  : road.restricted
-                    ? ' · Restricted'
-                    : canSelect
-                      ? ' · Click to add'
-                      : ''}
+                  : canSelect
+                    ? ' · Click to add'
+                    : ''}
               </Tooltip>
             </Polyline>
           )
         })}
         {selectedRoadSegments.map((road, index) => {
-          const canSelectAgain = road.selectable && Boolean(onRoadSelect)
+          const canSelectAgain = (road.selectable || road.routeSelectable) && Boolean(onRoadSelect)
           return (
             <Polyline
               key={`selected-road-${road.id}-${index}`}
@@ -295,7 +309,7 @@ export default function RouteMap({
               } : undefined}
             >
               <Tooltip sticky className="route-map-street-tooltip">
-                {road.name} · In route{canSelectAgain ? ' · Add again' : ''}
+                {road.name || 'Unnamed mapped road'} · In route{canSelectAgain ? ' · Click to remove' : ''}
               </Tooltip>
             </Polyline>
           )

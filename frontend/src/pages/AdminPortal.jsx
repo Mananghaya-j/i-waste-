@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import FleetManagement from '../components/FleetManagement.jsx'
 import AdminDataTable from '../components/AdminDataTable.jsx'
+import AdminCommunityFeedback from '../components/AdminCommunityFeedback.jsx'
 import { authenticatedDownload, authenticatedEventStream, authenticatedRequest, authenticatedUpload, publicAssetUrl } from '../services/authApi.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { enterResidentView } from '../utils/adminResidentView.js'
@@ -258,6 +259,9 @@ function AdminPortal() {
   const [dashboardRequests, setDashboardRequests] = useState([])
   const [notifications, setNotifications] = useState([])
   const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [communityFeedbackModalOpen, setCommunityFeedbackModalOpen] = useState(false)
+  const [communityFeedbackRefreshKey, setCommunityFeedbackRefreshKey] = useState(0)
+  const [markingAllNotificationsRead, setMarkingAllNotificationsRead] = useState(false)
   const [notificationError, setNotificationError] = useState('')
   const [notificationConnection, setNotificationConnection] = useState('connecting')
   const [notificationDataUserId, setNotificationDataUserId] = useState(null)
@@ -309,7 +313,12 @@ function AdminPortal() {
         .sort((left, right) => new Date(right.createdAt) - new Date(left.createdAt))
         .slice(0, 20)
     })
-    if (isNew && notification.type === 'ADMIN_ALERT') setIncomingNotification(notification)
+    if (isNew && notification.type === 'ADMIN_ALERT') {
+      setIncomingNotification(notification)
+      if (notification.entityType === 'CommunityFeedback') {
+        setCommunityFeedbackRefreshKey((current) => current + 1)
+      }
+    }
   }, [])
 
   useEffect(() => {
@@ -646,6 +655,7 @@ function AdminPortal() {
     if (sectionRef.current === key) return
     sectionRef.current = key
     setSection(key)
+    if (key !== 'dashboard') setCommunityFeedbackModalOpen(false)
     setNavOpen(false)
     setRequestFiltersOpen(false)
     setPage(1)
@@ -672,10 +682,29 @@ function AdminPortal() {
       setCollection(requestCollection)
       setPage(1)
       selectSection('requests')
+    } else if (notification.entityType === 'CommunityFeedback') {
+      selectSection('dashboard')
+      setCommunityFeedbackModalOpen(true)
     } else {
       selectSection(notification.entityType === 'Truck' ? 'fleet' : 'dashboard')
     }
     if (markReadError) setError(markReadError)
+  }
+
+  async function markAllNotificationsRead() {
+    if (!unreadNotificationCount || markingAllNotificationsRead) return
+    setMarkingAllNotificationsRead(true)
+    setNotificationError('')
+    try {
+      await authenticatedRequest('/notifications/read-all', { method: 'PATCH' })
+      const readAt = new Date().toISOString()
+      setNotifications((current) => current.map((item) => item.readAt ? item : { ...item, readAt }))
+      setIncomingNotification((current) => current ? { ...current, readAt } : null)
+    } catch (requestError) {
+      setNotificationError(requestError.message || 'Notifications could not be marked as read.')
+    } finally {
+      setMarkingAllNotificationsRead(false)
+    }
   }
 
   return (
@@ -686,12 +715,6 @@ function AdminPortal() {
           <div className="admin-header-title"><h1>Dashboard</h1></div>
         </div>
         <div className="admin-identity">
-          <time className="admin-live-clock" dateTime={liveNow.toISOString()}>
-            {new Intl.DateTimeFormat(undefined, {
-              weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
-              hour: 'numeric', minute: '2-digit',
-            }).format(liveNow).toUpperCase()}
-          </time>
           <div className="admin-notification-control">
             <button
               type="button"
@@ -712,6 +735,16 @@ function AdminPortal() {
                 <div className="admin-notification-panel__heading">
                   <strong>Notifications</strong><span>{unreadNotificationCount} unread</span>
                 </div>
+                {unreadNotificationCount > 0 && (
+                  <button
+                    type="button"
+                    className="admin-notification-mark-all"
+                    onClick={markAllNotificationsRead}
+                    disabled={markingAllNotificationsRead}
+                  >
+                    {markingAllNotificationsRead ? 'Marking as read…' : 'Mark all as read'}
+                  </button>
+                )}
                 <p className={`admin-notification-connection is-${notificationConnection}`} role="status" aria-live="polite">
                   {notificationConnectionLabel}
                 </p>
@@ -811,14 +844,12 @@ function AdminPortal() {
             <div>
               <p>ADMINISTRATION</p>
               <h2>{navigation.find(([key]) => key === visibleSection)?.[1]}</h2>
-              {visibleSection === 'requests' && (
-                <time className="admin-content-description" dateTime={liveNow.toISOString()}>
-                  {new Intl.DateTimeFormat(undefined, {
-                    weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
-                    hour: 'numeric', minute: '2-digit',
-                  }).format(liveNow).toUpperCase()}
-                </time>
-              )}
+              <time className="admin-content-description" dateTime={liveNow.toISOString()}>
+                {new Intl.DateTimeFormat(undefined, {
+                  weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
+                  hour: 'numeric', minute: '2-digit',
+                }).format(liveNow).toUpperCase()}
+              </time>
             </div>
             {loading && <span role="status">Loading…</span>}
           </div>
@@ -830,6 +861,10 @@ function AdminPortal() {
               requests={dashboardRequests}
               operationsError={operationsError}
               onNavigate={selectSection}
+              communityFeedbackOpen={communityFeedbackModalOpen}
+              onOpenCommunityFeedback={() => setCommunityFeedbackModalOpen(true)}
+              onCloseCommunityFeedback={() => setCommunityFeedbackModalOpen(false)}
+              communityFeedbackRefreshKey={communityFeedbackRefreshKey}
             />
           )}
           {visibleSection === 'requests' && (
@@ -916,6 +951,7 @@ function AdminPortal() {
                 users={result?.data || []}
                 personnel={personnel}
                 onUpdatePersonnel={(id, body) => runAction(() => authenticatedRequest(`/personnel/${id}`, { method: 'PATCH', body }), 'Personnel updated.')}
+                onDeletePersonnel={(id) => runAction(() => authenticatedRequest(`/personnel/${id}`, { method: 'DELETE' }), 'Personnel record deleted.')}
                 serverPagination={result?.pagination ? {
                   page: result.pagination.page,
                   totalRows: result.pagination.total,
@@ -1007,7 +1043,16 @@ function requestLocation(record) {
   return record.location || record.pickupAddress || record.address || 'Location not provided'
 }
 
-function Dashboard({ data, requests, operationsError, onNavigate }) {
+function Dashboard({
+  data,
+  requests,
+  operationsError,
+  onNavigate,
+  communityFeedbackOpen,
+  onOpenCommunityFeedback,
+  onCloseCommunityFeedback,
+  communityFeedbackRefreshKey,
+}) {
   const [attentionFilter, setAttentionFilter] = useState('all')
   if (!data) return <p>Administration metrics will appear here.</p>
   const matchesAttentionFilter = (request) => {
@@ -1105,7 +1150,15 @@ function Dashboard({ data, requests, operationsError, onNavigate }) {
           </div>
         </section>
 
-        <DashboardTruckPreview data={data} onOpenFleet={() => onNavigate('fleet')} />
+        <div className="admin-dashboard-side-panels">
+          <DashboardTruckPreview data={data} onOpenFleet={() => onNavigate('fleet')} />
+          <AdminCommunityFeedback
+            open={communityFeedbackOpen}
+            onOpen={onOpenCommunityFeedback}
+            onClose={onCloseCommunityFeedback}
+            refreshKey={communityFeedbackRefreshKey}
+          />
+        </div>
       </div>
     </div>
   )
@@ -2018,7 +2071,7 @@ function PersonnelManagement({ onCreate }) {
   )
 }
 
-function PersonnelEditor({ person, onUpdate }) {
+function PersonnelEditor({ person, onUpdate, onDelete }) {
   async function submit(event) {
     event.preventDefault()
     const formElement = event.currentTarget
@@ -2035,7 +2088,10 @@ function PersonnelEditor({ person, onUpdate }) {
       <label>Name<input name="fullName" defaultValue={person.fullName} required minLength="2" maxLength="120" /></label>
       <label>Position or team<input name="position" defaultValue={person.position || ''} maxLength="120" /></label>
       <label className="admin-checkbox"><input type="checkbox" name="isActive" defaultChecked={person.isActive} /> Active for dispatch</label>
-      <button className="admin-button admin-button--small">Save</button>
+      <div className="admin-personnel-editor__actions">
+        <button className="admin-button admin-button--small">Save</button>
+        {onDelete && <button type="button" className="admin-button admin-button--small admin-button--danger" onClick={() => onDelete(person)}>Delete personnel</button>}
+      </div>
     </form>
   )
 }
@@ -2044,6 +2100,7 @@ function UserRoleManagement({
   users,
   personnel,
   onUpdatePersonnel,
+  onDeletePersonnel,
   serverPagination,
   currentUserId,
   canManageRoles,
@@ -2054,6 +2111,7 @@ function UserRoleManagement({
   onDelete,
 }) {
   const [deletingAccount, setDeletingAccount] = useState(null)
+  const [deletingPersonnel, setDeletingPersonnel] = useState(null)
   const personnelByCreator = new Map()
   personnel.forEach((person) => {
     if (!person.createdById) return
@@ -2070,7 +2128,14 @@ function UserRoleManagement({
     <section className="admin-user-personnel-unassigned" aria-label="Unassigned personnel">
       <div className="admin-user-personnel-group__heading"><strong>Personnel without an associated user</strong><span>{unassignedPersonnel.length} records</span></div>
       <div className="admin-user-personnel-group__list">
-        {unassignedPersonnel.map((person) => <PersonnelEditor key={person.id} person={person} onUpdate={onUpdatePersonnel} />)}
+        {unassignedPersonnel.map((person) => (
+          <PersonnelEditor
+            key={person.id}
+            person={person}
+            onUpdate={onUpdatePersonnel}
+            onDelete={setDeletingPersonnel}
+          />
+        ))}
       </div>
     </section>
   ) : null
@@ -2115,6 +2180,18 @@ function UserRoleManagement({
           const account = deletingAccount
           setDeletingAccount(null)
           onDelete(account.id)
+        }}
+      />}
+      {deletingPersonnel && <ConfirmationDialog
+        title="Delete personnel record?"
+        message={`Permanently delete the personnel record for ${deletingPersonnel.fullName}? Only records without an associated user can be deleted, and records assigned to requests must be deactivated instead.`}
+        confirmLabel="Delete personnel"
+        danger
+        onCancel={() => setDeletingPersonnel(null)}
+        onConfirm={() => {
+          const person = deletingPersonnel
+          setDeletingPersonnel(null)
+          onDeletePersonnel(person.id)
         }}
       />}
     </div>

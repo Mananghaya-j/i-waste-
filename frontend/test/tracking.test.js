@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   estimateArrivals,
+  guideLocationsNearAssignedRoute,
   liveTrackingSnapshot,
   nearestRouteCheckpointIndex,
   nearestRouteId,
@@ -59,6 +60,22 @@ test('tracking matches a current street only within 50 meters of a mapped route 
   assert.equal(nearestRouteCheckpointIndex([{ id: 'unmapped', position: null }], [14.6, 121.0]), -1)
 })
 
+test('guide locations are shown only on their assigned route near a mapped checkpoint', () => {
+  const locations = [
+    { guide_id: 'guide-near', route_id: 'route-1', lat: 14.6001, lng: 121.0 },
+    { guide_id: 'guide-far', route_id: 'route-1', lat: 14.601, lng: 121.0 },
+    { guide_id: 'guide-other-route', route_id: 'route-2', lat: 14.6, lng: 121.0 },
+  ]
+  const streets = [{ id: 'stop-1', position: [14.6, 121.0] }]
+
+  assert.deepEqual(
+    guideLocationsNearAssignedRoute(locations, 'route-1', streets).map((location) => location.guide_id),
+    ['guide-near'],
+  )
+  assert.deepEqual(guideLocationsNearAssignedRoute(locations, 'route-1', []), [])
+  assert.deepEqual(guideLocationsNearAssignedRoute(locations, null, streets), [])
+})
+
 test('live tracking snapshot derives the current route stop from active trip data', () => {
   const result = liveTrackingSnapshot([{
     status: 'ACTIVE',
@@ -68,17 +85,25 @@ test('live tracking snapshot derives the current route stop from active trip dat
       { id: 'stop-1', sequence: 1, streetName: 'Rizal St.', latitude: '14.6', longitude: '121.0' },
       { id: 'stop-2', sequence: 2, streetName: 'Mabini St.', latitude: null, longitude: null },
     ] },
+    guideAssigned: true,
     routeId: 'route-1',
     checkpoints: [{ routeCheckpointId: 'stop-1', streetName: 'Rizal St.', completed: true, arrivedAt: '2026-12-13T10:00:00Z' }],
   }], '2026-12-13T10:01:00Z')
 
   assert.equal(result.activeTrucks, 1)
   assert.equal(result.activeRoute.routeId, 'route-1')
+  assert.equal(result.activeRoute.guideAssigned, true)
   assert.equal(result.activeRoute.currentStreet, 'Mabini St.')
   assert.equal(result.activeRoute.nextStreet, null)
   assert.equal(result.streetsCompleted, 1)
   assert.equal(result.streetsTotal, 2)
   assert.equal(result.activeRoute.checkpoints[0].state, 'done')
+  assert.equal(liveTrackingSnapshot([{
+    status: 'ACTIVE',
+    truck: { truckId: 'TRUCK-2', plateNumber: 'XYZ-789' },
+    route: { checkpoints: [] },
+    guideAssigned: false,
+  }]).activeRoute.guideAssigned, false)
 })
 
 test('live tracking snapshot exposes only the Guide GPS position as the truck location', () => {

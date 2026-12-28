@@ -1,8 +1,9 @@
-import { Link, NavLink, useLocation } from 'react-router-dom'
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useEffect, useState } from 'react'
 import { authenticatedDownload } from '../services/authApi.js'
 import { useAuth } from '../hooks/useAuth.js'
 import { enterAdminView } from '../utils/adminResidentView.js'
+import ModalDialog from './ModalDialog.jsx'
 import brandLogo from '../assets/i-WASTE-logo.svg'
 import brandLogoWhite from '../assets/i-WASTE-logo-white.svg'
 import '../styles/authNav.css'
@@ -12,7 +13,7 @@ const NAV_ITEMS = [
   { label: 'Home', to: '/' },
   { label: 'Tracking', to: '/tracking' },
   { label: 'Services', to: '/services' },
-  { label: 'Reports', to: '/reports' },
+  { label: 'Complaints', to: '/reports' },
   { label: 'Community', to: '/community' },
   { label: 'About', to: '/about' },
 ]
@@ -83,10 +84,12 @@ function AuthActions({ backgroundLocation, logoutError }) {
 
 export default function SiteNavbar({ children }) {
   const location = useLocation()
+  const navigate = useNavigate()
   const { user } = useAuth()
   const { pathname } = location
   const backgroundLocation = location.state?.backgroundLocation || location
   const [navigationOpen, setNavigationOpen] = useState(false)
+  const [complaintPromptOpen, setComplaintPromptOpen] = useState(false)
   const [scrolled, setScrolled] = useState(() => window.scrollY > 24)
 
   useEffect(() => {
@@ -130,7 +133,13 @@ export default function SiteNavbar({ children }) {
               const onServicePage = item.label === 'Services' && ['/services', '/pickup', '/tree', '/waterway', '/tree-waterways', '/recyclables'].includes(pathname)
               return `nav-link${isActive || onServicePage ? ' nav-link--active' : ''}`
             }}
-            onClick={() => setNavigationOpen(false)}
+            onClick={(event) => {
+              setNavigationOpen(false)
+              if (item.to === '/reports' && !user) {
+                event.preventDefault()
+                setComplaintPromptOpen(true)
+              }
+            }}
           >
             {item.label}
           </NavLink>
@@ -151,6 +160,46 @@ export default function SiteNavbar({ children }) {
         )}
         <AuthActions backgroundLocation={backgroundLocation} logoutError={location.state?.logoutError} />
       </div>
+      {complaintPromptOpen && (
+        <ModalDialog
+          className="app-modal--service-warning"
+          titleId="complaint-access-title"
+          descriptionId="complaint-access-description"
+          onClose={() => setComplaintPromptOpen(false)}
+        >
+          <div className="service-warning-content">
+            <p className="service-overline">COMPLAINTS</p>
+            <h2 id="complaint-access-title">How would you like to continue?</h2>
+            <p id="complaint-access-description">
+              Sign in to submit a complaint, or continue as a guest and send it anonymously.
+            </p>
+            <div className="service-warning-actions">
+              <button
+                type="button"
+                className="service-secondary-button"
+                onClick={() => {
+                  setComplaintPromptOpen(false)
+                  navigate('/reports', { state: { anonymousReport: true } })
+                }}
+              >
+                Continue as guest
+              </button>
+              <button
+                type="button"
+                className="service-submit-button"
+                onClick={() => {
+                  setComplaintPromptOpen(false)
+                  navigate('/login', {
+                    state: { backgroundLocation: location, from: { pathname: '/reports' } },
+                  })
+                }}
+              >
+                Sign in
+              </button>
+            </div>
+          </div>
+        </ModalDialog>
+      )}
     </header>
   )
 }

@@ -10,6 +10,11 @@ export async function markRead(req, res) {
   res.status(204).end()
 }
 
+export async function markAllRead(req, res) {
+  await notificationService.markAllRead(req.user.id)
+  res.status(204).end()
+}
+
 export function stream(req, res) {
   res.status(200).set({
     'Content-Type': 'text/event-stream; charset=utf-8',

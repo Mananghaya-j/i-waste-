@@ -19,10 +19,24 @@ function authorizeSuperAdmin(user) {
   return error
 }
 
+function authorizePersonnelManagement(user) {
+  let error
+  authorizeRole('ADMIN', 'SUPER_ADMIN')({ user }, {}, (nextError) => {
+    error = nextError
+  })
+  return error
+}
+
 test('admins and super admins can use all admin operations', () => {
   assert.equal(authorize({ role: 'ADMIN', permissions: ['requests:update_status'] }), undefined)
   assert.equal(authorize({ role: 'ADMIN', permissions: [] }), undefined)
   assert.equal(authorize({ role: 'SUPER_ADMIN', permissions: [] }), undefined)
+})
+
+test('only admins and super admins can manage personnel records', () => {
+  assert.equal(authorizePersonnelManagement({ role: 'ADMIN' }), undefined)
+  assert.equal(authorizePersonnelManagement({ role: 'SUPER_ADMIN' }), undefined)
+  assert.equal(authorizePersonnelManagement({ role: 'RESIDENT' })?.status, 403)
 })
 
 test('residents are denied admin operations', () => {

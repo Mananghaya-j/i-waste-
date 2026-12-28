@@ -14,8 +14,8 @@ export default function ReportsHero() {
       <style>{css}</style>
       <div className="rh-inner">
         <div className="rh-copy">
-          <h1 id="reports-hero-title">See a problem? Report it.</h1>
-          <p>Tell us about illegal dumping or a missed collection, and get a reference number to track it.</p>
+          <h1 id="reports-hero-title">See a problem? Submit a complaint.</h1>
+          <p>Tell us about illegal dumping or a missed collection. Sign in to follow up or continue anonymously as a guest.</p>
         </div>
       </div>
       <svg className="rh-art" viewBox="0 0 1200 360" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">

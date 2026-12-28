@@ -5,13 +5,16 @@ import ModalDialog from './ModalDialog.jsx'
 import { listData } from '../utils/apiResponse.js'
 import {
   closestRoadStart,
+  connectedRoadSegmentsByName,
   connectedRoadOptions,
   connectRoadSelection,
   loadOsmRoadNetwork,
   MAX_ROUTE_ROADS,
   MAX_ROUTE_STOPS,
   mapOrderedStreetList,
+  normalizeStreetName,
   parseStreetList,
+  removeRoadFromSelection,
   routeCheckpointsFromRoads,
   searchOsmAddresses,
 } from '../utils/osmRoadNetwork.js'
@@ -61,6 +64,21 @@ function routeFormFrom(route) {
     form: { name: '', description: '', isActive: true },
     checkpoints: [{ ...EMPTY_CHECKPOINT }],
   }
+}
+
+function uniqueNewRouteStops(existingStops, newStops) {
+  const existingNames = new Set(existingStops
+    .map((stop) => normalizeStreetName(stop.streetName || ''))
+    .filter(Boolean))
+  const lastIndexByName = new Map()
+  newStops.forEach((stop, index) => {
+    const name = normalizeStreetName(stop.streetName || '')
+    if (name && !existingNames.has(name)) lastIndexByName.set(name, index)
+  })
+  return newStops.filter((stop, index) => {
+    const name = normalizeStreetName(stop.streetName || '')
+    return name && !existingNames.has(name) && lastIndexByName.get(name) === index
+  })
 }
 
 async function fetchAllPages(path, resourceName) {
@@ -174,6 +192,7 @@ function FleetManagement() {
   const [guidedRouteBuilding, setGuidedRouteBuilding] = useState(true)
   const [roadNetwork, setRoadNetwork] = useState([])
   const [selectedRoads, setSelectedRoads] = useState([])
+  const [highlightedRoads, setHighlightedRoads] = useState([])
   const [roadMapReady, setRoadMapReady] = useState(false)
   const roadBounds = useRef(null)
   const [roadLoading, setRoadLoading] = useState(false)
@@ -251,7 +270,6 @@ function FleetManagement() {
   useEffect(() => {
     if (
       !roadMapReady ||
-      selectedRouteId ||
       !guidedRouteBuilding ||
       addressSearching ||
       roadAutoLoadAttempted.current
@@ -512,8 +530,9 @@ function FleetManagement() {
     const selected = routeFormFrom(routes.find((route) => route.id === id))
     setRouteForm(selected.form)
     setCheckpoints(selected.checkpoints)
-    setGuidedRouteBuilding(!id)
+    setGuidedRouteBuilding(true)
     setSelectedRoads([])
+    setHighlightedRoads([])
     setRoadError('')
     setRoadStatus('')
     setAddressResults([])
@@ -559,6 +578,7 @@ function FleetManagement() {
     roadAutoLoadAttempted.current = false
     setRoadNetwork([])
     setSelectedRoads([])
+    setHighlightedRoads([])
     setCheckpoints([{ ...EMPTY_CHECKPOINT }])
     setRoadError('')
     setRoadStatus('')
@@ -670,6 +690,7 @@ function FleetManagement() {
         return
       }
       setSelectedRoads(mappedRoads)
+      setHighlightedRoads([])
       setCheckpoints(routeCheckpointsFromRoads(mappedRoads, selectedAddress))
       setRoadStatus(
         `Mapped ${streetNames.length} listed street${streetNames.length === 1 ? '' : 's'}${selectedAddress ? ' from the selected starting point' : ' from the first entry (start)'} to the last entry (end), covering their full mapped road sections in a ${(route.totalDistanceMeters / 1000).toFixed(1)} km route. Review the map and reset if needed.` +
@@ -703,23 +724,25 @@ function FleetManagement() {
     setRoadStatus('')
     setRoadNetwork([])
     setSelectedRoads([])
-    setCheckpoints([{ ...EMPTY_CHECKPOINT }])
+    setHighlightedRoads([])
+    if (!selectedRouteId) setCheckpoints([{ ...EMPTY_CHECKPOINT }])
     try {
       const roads = await loadOsmRoadNetwork(roadBounds.current, controller.signal)
       if (roadRequest.current !== controller) return
       setRoadNetwork(roads)
-      const selectableCount = roads.filter((road) => road.selectable).length
+      const selectableCount = roads.filter((road) => road.selectable || road.routeSelectable).length
       const addressStart = selectedAddress && closestRoadStart(roads, selectedAddress.position)
       if (addressStart) {
         const next = [addressStart]
         setSelectedRoads(next)
+        setHighlightedRoads([])
         setCheckpoints(routeCheckpointsFromRoads(next, selectedAddress))
-        setRoadStatus(`Route starts on ${addressStart.name}, about ${Math.round(addressStart.distanceMeters)} m from the selected address. Click any suitable street to continue; the map will find a mapped connection.`)
+        setRoadStatus(`Route starts on ${addressStart.name}, about ${Math.round(addressStart.distanceMeters)} m from the selected address. Click any named street to continue; the map will find a mapped connection.`)
       } else if (selectedAddress) {
         setRoadStatus('No truck-suitable mapped street was found within 150 m. Choose a street on the map or move the address closer to a road.')
       } else {
         setRoadStatus(selectableCount
-          ? `${selectableCount} mapped street sections are ready. Click any suitable street to start.`
+          ? `${selectableCount} named mapped street sections are ready. Click a street to add it to the route.`
           : 'No named streets suitable for truck routes were found here. Move the map or enter stops manually.')
       }
     } catch (requestError) {
@@ -739,38 +762,125 @@ function FleetManagement() {
   loadRoadsRef.current = loadRoads
 
   function chooseRoad(road, position = null) {
+    const isHighlightedRoad = highlightedRoads.some((highlighted) =>
+      (highlighted.sourceId || highlighted.id) === (road.sourceId || road.id))
+    if (isHighlightedRoad) {
+      setHighlightedRoads((current) => current.filter((highlighted) =>
+        (highlighted.sourceId || highlighted.id) !== (road.sourceId || road.id)))
+      setRoadError('')
+      setRoadStatus(`${road.name || 'Unnamed mapped road'} segment unselected.`)
+      return
+    }
+
+    const isSelectedRoad = selectedRoads.some((selected) =>
+      (selected.sourceId || selected.id) === (road.sourceId || road.id))
+    if (isSelectedRoad) {
+      const result = removeRoadFromSelection(roadNetwork, selectedRoads, road)
+      if (result.reason) {
+        const messages = {
+          NO_MAPPED_CONNECTION: 'That section cannot be removed because the remaining route has no mapped road connection.',
+          ROUTE_LIMIT: `The rerouted path would exceed the ${MAX_ROUTE_STOPS}-stop limit.`,
+        }
+        setRoadError(messages[result.reason] || 'That path section could not be removed.')
+        setRoadStatus('')
+        return
+      }
+      setSelectedRoads(result.roads)
+      setHighlightedRoads([])
+      if (selectedRouteId) {
+        const savedStops = routeFormFrom(routes.find((route) => route.id === selectedRouteId)).checkpoints
+        const baseStops = checkpoints.slice(0, savedStops.length)
+        const mappedStops = routeCheckpointsFromRoads(result.roads).slice(1)
+        setCheckpoints([...baseStops, ...uniqueNewRouteStops(baseStops, mappedStops)])
+      } else {
+        setCheckpoints(routeCheckpointsFromRoads(result.roads, selectedAddress))
+      }
+      setRoadError('')
+      setRoadStatus('Selected road section removed from the map path; connected sections were rerouted where possible.')
+      return
+    }
+
+    const roadName = normalizeStreetName(road.name || '')
+    if (roadName && selectedRouteId && checkpoints.some((stop) =>
+      normalizeStreetName(stop.streetName || '') === roadName)) {
+      setHighlightedRoads(connectedRoadSegmentsByName(roadNetwork, road))
+      setRoadError('')
+      setRoadStatus(`Connected ${road.name} road sections highlighted; click an individual section to remove its highlight.`)
+      return
+    }
+
     if (selectedRoads.length >= MAX_ROUTE_ROADS) {
       setRoadError(`This route has reached the ${MAX_ROUTE_STOPS}-stop limit. Reset the route to start a shorter route.`)
       return
     }
+    const lastCheckpoint = checkpoints.at(-1)
+    const existingEndPosition = lastCheckpoint &&
+      lastCheckpoint.latitude !== '' &&
+      lastCheckpoint.longitude !== '' &&
+      lastCheckpoint.latitude != null &&
+      lastCheckpoint.longitude != null
+      ? [Number(lastCheckpoint.latitude), Number(lastCheckpoint.longitude)]
+      : null
+    const canExtendExistingRoute = Boolean(
+      selectedRouteId &&
+      !selectedAddress &&
+      !selectedRoads.length &&
+      existingEndPosition?.every(Number.isFinite),
+    )
     const result = connectRoadSelection(
       roadNetwork,
       selectedRoads,
       road,
-      selectedAddress?.position,
+      selectedAddress?.position || (canExtendExistingRoute ? existingEndPosition : null),
       position,
+      canExtendExistingRoute,
     )
     if (result.reason) {
       const messages = {
         ROAD_UNAVAILABLE: 'That street is not available for truck routes.',
         NO_START_ROAD: 'No suitable mapped street was found close enough to the selected address. Choose a closer address or clear the starting point.',
-        NO_MAPPED_CONNECTION: 'No suitable mapped road connection reaches that street. Move the map and load more streets, or choose another street.',
+        NO_MAPPED_CONNECTION: 'No mapped road path reaches that street from the current route end. Move the map and reload streets, or choose another street.',
         ROUTE_LIMIT: 'Adding that street would exceed the route stop limit. Reset the route to start a shorter route.',
       }
       setRoadError(messages[result.reason] || 'That street could not be added to this route.')
       setRoadStatus('')
       return
     }
+    const addedRoads = result.roads.slice(selectedRoads.length)
+    const hasExistingAnchor = selectedRoads.length > 0 || Boolean(selectedAddress) || canExtendExistingRoute
+    const rawAddedCheckpoints = selectedRouteId
+      ? routeCheckpointsFromRoads(addedRoads).slice(hasExistingAnchor ? 1 : 0)
+      : []
+    const addedCheckpoints = uniqueNewRouteStops(checkpoints, rawAddedCheckpoints)
+    if (selectedRouteId && checkpoints.length + addedCheckpoints.length > MAX_ROUTE_STOPS) {
+      setRoadError(`Adding that street would exceed the ${MAX_ROUTE_STOPS}-stop limit. Remove a stop before continuing.`)
+      setRoadStatus('')
+      return
+    }
     setSelectedRoads(result.roads)
-    setCheckpoints(routeCheckpointsFromRoads(result.roads, selectedAddress))
-    setStreetListText((current) => current ? `${current}\n${road.name}` : road.name)
+    setHighlightedRoads([])
+    if (selectedRouteId) {
+      setCheckpoints((current) => [...current, ...addedCheckpoints])
+    } else {
+      setCheckpoints(routeCheckpointsFromRoads(result.roads, selectedAddress))
+    }
+    if (road.name) {
+      setStreetListText((current) => current ? `${current}\n${road.name}` : road.name)
+    }
     setRoadError('')
-    setRoadStatus(`${road.name} was added to the street list.`)
+    setRoadStatus(road.name
+      ? selectedRouteId
+        ? `${road.name} was added to the existing route.`
+        : `${road.name} was added to the street list.`
+      : 'Unnamed mapped road added to the map path; it will not appear in route details.')
   }
 
   function clearSelectedRoads() {
     setSelectedRoads([])
-    setCheckpoints([{ ...EMPTY_CHECKPOINT }])
+    setHighlightedRoads([])
+    setCheckpoints(selectedRouteId
+      ? routeFormFrom(routes.find((route) => route.id === selectedRouteId)).checkpoints
+      : [{ ...EMPTY_CHECKPOINT }])
     setRoadError('')
     setRoadStatus('')
   }
@@ -811,6 +921,20 @@ function FleetManagement() {
   const selectedDispatchRoute = routes.find((route) => route.id === tripRouteId)
   const selectedDispatchGuide = guides.find((guide) => guide.id === tripGuideId)
   const suggestedRoads = connectedRoadOptions(roadNetwork, selectedRoads)
+  const existingRouteStops = selectedRouteId
+    ? checkpoints.flatMap((stop, index) => {
+        if (stop.latitude === '' || stop.longitude === '' || stop.latitude == null || stop.longitude == null) return []
+        return [{
+          id: `${selectedRouteId}-${index}`,
+          name: stop.streetName || `Stop ${index + 1}`,
+          position: [Number(stop.latitude), Number(stop.longitude)],
+          state: 'pending',
+        }]
+      })
+    : []
+  const editingRouteMap = selectedRouteId
+    ? [{ id: selectedRouteId, stops: existingRouteStops }]
+    : []
 
   const fleetColumns = [
     { id: 'truckId', name: 'Truck', minWidth: '145px', sortable: true, selector: (truck) => truck.truckId, cell: (truck) => <>{truck.truckId}<small>{truck.plateNumber}</small></> },
@@ -997,12 +1121,11 @@ function FleetManagement() {
                 <label>Route name<input name="name" value={routeForm.name} onChange={(event) => setRouteForm({ ...routeForm, name: event.target.value })} required minLength="2" maxLength="120" /></label>
                 <label>Description<input name="description" value={routeForm.description} onChange={(event) => setRouteForm({ ...routeForm, description: event.target.value })} maxLength="500" /></label>
                 <label className="admin-checkbox-label"><input name="isActive" type="checkbox" checked={routeForm.isActive} onChange={(event) => setRouteForm({ ...routeForm, isActive: event.target.checked })} /> Active route</label>
-                {!selectedRouteId && (
-                  <section className="admin-route-builder" aria-labelledby="route-builder-title">
+                <section className="admin-route-builder" aria-labelledby="route-builder-title">
                     <div className="admin-route-builder__heading">
                       <div>
                         <h5 id="route-builder-title">Build route from mapped streets</h5>
-                        <p>Streets load automatically. Choose an optional starting address, then click a suitable street to cover its full mapped length. The route is connected along mapped roads where possible.</p>
+                        <p>Streets load automatically. Choose an optional starting address, then click named streets to cover their mapped length. Connections are added along the mapped road network.</p>
                       </div>
                       <button
                         type="button"
@@ -1022,15 +1145,18 @@ function FleetManagement() {
                       <div className="admin-route-builder__content">
                         <div className="admin-route-builder__map">
                           <RouteMap
+                            routes={editingRouteMap}
                             roadSegments={roadNetwork}
-                            selectedRoadSegments={selectedRoads}
+                            selectedRoadSegments={[...selectedRoads, ...highlightedRoads]}
                             suggestedRoadIds={suggestedRoads.map((road) => road.id)}
-                            startPosition={selectedAddress?.position || selectedRoads[0]?.coordinates[0] || null}
-                            startLabel={selectedAddress ? 'Selected starting point' : selectedRoads.length ? 'Route starts here' : 'Starting area'}
+                            startPosition={selectedAddress?.position || selectedRoads[0]?.coordinates[0] || existingRouteStops[0]?.position || null}
+                            startLabel={selectedAddress ? 'Selected starting point' : selectedRoads.length ? 'Route starts here' : selectedRouteId ? 'Current route start' : 'Starting area'}
                             endPosition={selectedRoads.length
                               ? selectedRoads[selectedRoads.length - 1].coordinates.at(-1)
-                              : null}
+                              : existingRouteStops.at(-1)?.position || null}
                             focusPositions={[selectedAddress?.position].filter(Boolean)}
+                            fitRouteOnChange={false}
+                            fitRouteKey={selectedRouteId}
                             onRoadSelect={chooseRoad}
                             onBoundsChange={updateRoadBounds}
                             mapClassName="route-map--route-builder"
@@ -1105,12 +1231,14 @@ function FleetManagement() {
                             </div>
                           </details>
                           <p className="admin-route-builder__instructions">
-                            Choose an optional starting address, then click any suitable street on the map. The route covers the full selected OSM road way and follows mapped truck-suitable roads from your last point or address, even when it is not directly connected. Use Reset route to clear your selections.
+                            {selectedRouteId
+                              ? 'Click a named street to extend the existing route. Its saved stops stay in place, and the new street is appended after the current end.'
+                              : 'Choose an optional starting address, then click named streets on the map to build the route. Use Reset route to clear your map selections.'}
                           </p>
                           <div className="admin-route-builder__legend" aria-label="Map colors">
                             <span><i className="admin-route-builder__swatch admin-route-builder__swatch--selected" />Selected</span>
                             <span><i className="admin-route-builder__swatch admin-route-builder__swatch--suggested" />Connected</span>
-                            <span><i className="admin-route-builder__swatch admin-route-builder__swatch--restricted" />Restricted</span>
+                            <span><i className="admin-route-builder__swatch admin-route-builder__swatch--road" />Mapped street</span>
                             <span><i className="admin-route-builder__swatch admin-route-builder__swatch--start" />Start</span>
                             <span><i className="admin-route-builder__swatch admin-route-builder__swatch--end" />End</span>
                           </div>
@@ -1128,16 +1256,18 @@ function FleetManagement() {
                           {roadStatus && <p className="admin-panel-note" role="status">{roadStatus}</p>}
                           {selectedRoads.length > 0 && (
                             <p className="admin-panel-note" role="status">
-                              {selectedRoads.length} mapped street section{selectedRoads.length === 1 ? '' : 's'} in this route. Click any suitable street to continue; the map will add a connection where mapped roads allow it.
+                              {selectedRoads.length} mapped road section{selectedRoads.length === 1 ? '' : 's'} in this route. Click a named or unnamed road to continue, or click a selected section to remove it.
                             </p>
+                          )}
+                          {selectedRouteId === '' && selectedRoads.length > 0 && !checkpoints.some((stop) => stop.streetName.trim()) && (
+                            <p className="admin-panel-note">Unnamed roads can connect the map path, but add at least one named street before saving this route.</p>
                           )}
                           {selectedRoads.length >= MAX_ROUTE_ROADS && <p className="admin-panel-note">This route has reached the {MAX_ROUTE_STOPS}-stop limit. Reset the route to start a shorter route.</p>}
                         </div>
                       </div>
                     )}
-                  </section>
-                )}
-                {(selectedRouteId || !guidedRouteBuilding) && <fieldset className="admin-fleet-checkpoints">
+                </section>
+                {!guidedRouteBuilding && <fieldset className="admin-fleet-checkpoints">
                   <legend>Stops in route order</legend>
                   {checkpoints.map((stop, index) => (
                     <div className="admin-fleet-checkpoint" key={index}>
@@ -1151,7 +1281,7 @@ function FleetManagement() {
                   <small>Stops are managed in route order. Coordinates are optional and used only when a public map is available.</small>
                 </fieldset>}
                 <div className="admin-actions">
-                  <button className="admin-button" disabled={saving || (!selectedRouteId && guidedRouteBuilding && !selectedRoads.length)}>{saving ? 'Saving…' : selectedRouteId ? 'Save route changes' : 'Create route'}</button>
+                  <button className="admin-button" disabled={saving || (!selectedRouteId && guidedRouteBuilding && (!selectedRoads.length || !checkpoints.some((stop) => stop.streetName.trim())))}>{saving ? 'Saving…' : selectedRouteId ? 'Save route changes' : 'Create route'}</button>
                   {selectedRouteId && <button type="button" className="admin-button admin-button--quiet" onClick={() => selectRoute('')}>New route</button>}
                   {selectedRouteId && (
                     <button

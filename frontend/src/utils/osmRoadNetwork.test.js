@@ -2,10 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   connectRoadSelection,
+  connectedRoadSegmentsByName,
   mapOrderedStreetList,
   MAX_ROUTE_ROADS,
   orientStartingRoad,
   parseStreetList,
+  removeRoadFromSelection,
   routeCheckpointsFromRoads,
 } from './osmRoadNetwork.js'
 
@@ -43,6 +45,131 @@ test('selecting a street with no mapped connection reports that it cannot be rou
   const result = connectRoadSelection(roads, [orientStartingRoad(roads[0])], roads[1])
 
   assert.deepEqual(result, { roads: [], reason: 'NO_MAPPED_CONNECTION' })
+})
+
+test('an explicitly selected restricted street is included in the route', () => {
+  const restrictedStreet = {
+    ...road('restricted', ['3', '4'], 1, false, 14.002, 'restricted-way', 0, 'Restricted Street'),
+    restricted: true,
+    routeSelectable: true,
+  }
+  const roads = [
+    road('start', ['1', '2']),
+    road('connector', ['2', '3'], 1),
+    restrictedStreet,
+  ]
+
+  const result = connectRoadSelection(roads, [orientStartingRoad(roads[0])], restrictedStreet)
+
+  assert.deepEqual(result.roads.map((segment) => segment.id), ['start', 'connector', 'restricted'])
+  assert.equal(result.roads.at(-1).restricted, true)
+})
+
+test('named restricted streets can connect collection route segments', () => {
+  const restrictedConnector = {
+    ...road('restricted-connector', ['2', '3'], 1, false),
+    restricted: true,
+    routeSelectable: true,
+  }
+  const target = road('target', ['3', '4'])
+  const roads = [road('start', ['1', '2']), restrictedConnector, target]
+
+  const result = connectRoadSelection(roads, [orientStartingRoad(roads[0])], target)
+
+  assert.deepEqual(result.roads.map((segment) => segment.id), ['start', 'restricted-connector', 'target'])
+})
+
+test('unnamed truck-suitable roads connect named streets without becoming route checkpoints', () => {
+  const unnamedConnector = {
+    ...road('unnamed-connector', ['2', '3'], 1, false),
+    name: '',
+    routeSelectable: true,
+  }
+  const target = road('target', ['3', '4'], 1, true, 14.002, 'target-way', 0, 'Target Street')
+  const roads = [road('start', ['1', '2']), unnamedConnector, target]
+
+  const result = connectRoadSelection(roads, [orientStartingRoad(roads[0])], target)
+  const checkpoints = routeCheckpointsFromRoads(result.roads)
+
+  assert.deepEqual(result.roads.map((segment) => segment.id), ['start', 'unnamed-connector', 'target'])
+  assert.ok(checkpoints.every((checkpoint) => checkpoint.streetName !== 'Unnamed road' && checkpoint.streetName !== ''))
+  assert.ok(checkpoints.some((checkpoint) => checkpoint.streetName === 'Target Street'))
+})
+
+test('same-name highlighting includes only road segments connected to the clicked segment', () => {
+  const clicked = road('clicked', ['1', '2'], 1, true, 14, 'clicked-way', 0, 'Mabuhay Street')
+  const connected = road('connected', ['2', '3'], 1, true, 14.001, 'connected-way', 0, 'Mabuhay St.')
+  const namedConnector = road('connector', ['3', '4'], 1, true, 14.002, 'connector-way', 0, 'Market Street')
+  const interrupted = road('interrupted', ['4', '5'], 1, true, 14.003, 'interrupted-way', 0, 'Mabuhay Street')
+  const disconnected = road('disconnected', ['8', '9'], 1, true, 14.01, 'far-way', 0, 'Mabuhay Street')
+
+  const result = connectedRoadSegmentsByName(
+    [clicked, connected, namedConnector, interrupted, disconnected],
+    clicked,
+  )
+
+  assert.deepEqual(result.map((segment) => segment.id), ['clicked', 'connected'])
+})
+
+test('an unnamed road can be selected and routed without a route-detail stop', () => {
+  const unnamedRoad = {
+    ...road('unnamed', ['1', '2'], 1, false),
+    name: '',
+    routeSelectable: true,
+  }
+
+  const result = connectRoadSelection([unnamedRoad], [], unnamedRoad)
+
+  assert.deepEqual(result.roads.map((segment) => segment.id), ['unnamed'])
+  assert.deepEqual(routeCheckpointsFromRoads(result.roads), [])
+})
+
+test('removing a selected middle road reroutes the remaining path through another connection', () => {
+  const roads = [
+    road('start', ['1', '2'], 1),
+    road('removed', ['2', '3'], 1),
+    road('finish', ['3', '4'], 1),
+    road('detour-a', ['2', '5'], 1),
+    road('detour-b', ['5', '3'], 1),
+  ]
+  const selected = roads.slice(0, 3).map(orientStartingRoad)
+
+  const result = removeRoadFromSelection(roads, selected, roads[1])
+
+  assert.deepEqual(result.roads.map((segment) => segment.id), ['start', 'detour-a', 'detour-b', 'finish'])
+})
+
+test('an existing route can continue from its restricted endpoint', () => {
+  const restrictedStart = {
+    ...road('restricted-start', ['1', '2'], 1, false),
+    restricted: true,
+    routeSelectable: true,
+  }
+  const target = road('target', ['2', '3'], 0, true, 14.003)
+  const roads = [restrictedStart, target]
+
+  const result = connectRoadSelection(roads, [], target, [14, 121], null, true)
+  const disallowedResult = connectRoadSelection(roads, [], target, [14, 121])
+
+  assert.deepEqual(result.roads.map((segment) => segment.id), ['restricted-start@1', 'target'])
+  assert.deepEqual(disallowedResult, { roads: [], reason: 'NO_START_ROAD' })
+})
+
+test('ordered street lists can include a named restricted street', () => {
+  const restrictedStreet = {
+    ...road('restricted', ['3', '4'], 1, false, 14.002, 'restricted-way', 0, 'Restricted Street'),
+    restricted: true,
+    routeSelectable: true,
+  }
+  const roads = [
+    road('start', ['1', '2'], 1, true, 14, 'start-way', 0, 'Start Street'),
+    road('connector', ['2', '3'], 1),
+    restrictedStreet,
+  ]
+
+  const result = mapOrderedStreetList(roads, ['Start Street', 'Restricted Street'])
+
+  assert.deepEqual(result.roads.map((segment) => segment.id), ['start', 'connector', 'restricted'])
 })
 
 test('an address anchor starts the generated route on the nearest mapped road', () => {

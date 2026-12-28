@@ -51,8 +51,9 @@ export default function NativeRuntime() {
       }
 
       try {
-        await StatusBar.setStyle({ style: Style.Light })
-        if (Capacitor.getPlatform() === 'android') {
+        const isAndroid = Capacitor.getPlatform() === 'android'
+        await StatusBar.setStyle({ style: isAndroid ? Style.Dark : Style.Light })
+        if (isAndroid) {
           await StatusBar.setBackgroundColor({ color: '#032c1d' })
         }
       } catch (error) {

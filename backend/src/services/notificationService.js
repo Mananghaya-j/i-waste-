@@ -19,3 +19,10 @@ export async function markRead(userId, id) {
   })
   if (!result.count) throw notFound('Notification not found.')
 }
+
+export async function markAllRead(userId) {
+  await prisma.notification.updateMany({
+    where: { userId, readAt: null },
+    data: { readAt: new Date() },
+  })
+}
