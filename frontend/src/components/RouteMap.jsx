@@ -252,7 +252,7 @@ export default function RouteMap({
         <MapBoundsReporter onBoundsChange={onBoundsChange} />
         <CenterUserLocationControl position={mappedUserLocation} onRequestLocation={onRequestUserLocation} />
         <ResetMapControl positions={resetPositions} />
-        <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" maxZoom={19} />
+        <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" maxZoom={19} />
         {displayedRoads.map((road) => {
           const suggested = suggestedIds.has(road.id)
           const canSelect = road.selectable && Boolean(onRoadSelect)
