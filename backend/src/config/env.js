@@ -81,7 +81,7 @@ if (result.data.NODE_ENV === 'production') {
 
 export const env = {
   ...result.data,
-  FRONTEND_ORIGINS: [...new Set([...clientOriginList, ...nativeAppOrigins])],
+  FRONTEND_ORIGINS: [...new Set([...clientOriginList, ...nativeAppOrigins, 'https://localhost'])],
   NATIVE_APP_ORIGINS: nativeAppOrigins,
   UPLOAD_DIR: result.data.UPLOAD_DIR || './src/uploads',
   COOKIE_SECURE: result.data.COOKIE_SECURE === 'true' || result.data.NODE_ENV === 'production',

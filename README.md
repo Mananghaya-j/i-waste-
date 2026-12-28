@@ -53,6 +53,8 @@ Requirements: Node.js 20 or newer and a PostgreSQL database.
 5. From `backend`, run `npm run prisma:generate`, `npm run prisma:migrate`, and, for a new database, `npm run db:seed`.
 6. Start the API from `backend` with `npm run dev`, then start Vite from the repository root with `npm run dev`.
 
+For isolated, fictional presentation records, follow [backend/DEMO_DATA.md](./backend/DEMO_DATA.md). Never seed production or a production database copy.
+
 For phone testing on the same trusted network, open the `Network` URL printed by Vite (for example, `http://<computer-LAN-IP>:5173`). Development CORS permits HTTP localhost and private LAN addresses; production continues to require exact configured HTTPS origins. Allow port 5173 only from your local network in the firewall; do not forward the development server to the public internet.
 
 The root `VITE_API_URL` may be a relative `/api` path when the web host proxies that path to the API. For local development, Vite provides that proxy; set `API_PROXY_TARGET` if the backend listens somewhere other than `http://127.0.0.1:4000`. For a separate API deployment, set `VITE_API_URL` to the API's HTTPS base URL. Vite embeds `VITE_API_URL` at build time.
@@ -63,6 +65,7 @@ The root `VITE_API_URL` may be a relative `/api` path when the web host proxies 
 
 - Build with `npm ci` and `npm run build`; publish the generated `dist/` directory.
 - For the web build, set `VITE_API_URL=/api`; the Worker already forwards this same-origin path to the backend, avoiding cross-origin browser requests. The browser client also uses `/api` on `i-waste.org` and `www.i-waste.org` if a stale cross-origin URL is configured. Mobile builds default to and require the absolute HTTPS URL `https://i-waste.org/api`. Set the backend's production `CLIENT_URL` to exactly `https://i-waste.org` so its Origin/CSRF checks accept the website. The mobile OTA workflow uses the GitHub `VITE_API_URL` repository variable, which should remain the absolute HTTPS URL.
+- Keep `public/_headers` in the Cloudflare Workers asset deployment; it applies the HTTP security headers and CSP to static responses. Vite retains a compatible CSP meta policy for native WebViews.
 - Configure the chosen static host to return `index.html` for client-side routes, and set its security headers. This repository intentionally does not include provider-specific hosting configuration.
 - Do not put database credentials, JWT secrets, or other private values in `VITE_*` variables; Vite variables are public in the generated bundle.
 

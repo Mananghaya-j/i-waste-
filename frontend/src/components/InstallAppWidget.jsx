@@ -52,6 +52,9 @@ export default function InstallAppWidget() {
       return { url: '', error: urlError instanceof Error ? urlError.message : 'Could not generate the QR code.' }
     }
   }, [])
+  const downloadQrUrl = import.meta.env.PROD
+    ? 'https://i-waste.org/downloads/i-WASTE.apk'
+    : downloadUrl || new URL('/downloads/i-WASTE.apk', publicUrl.url || window.location.origin).href
 
   useEffect(() => {
     function handleInstallPrompt(event) {
@@ -88,7 +91,7 @@ export default function InstallAppWidget() {
   useEffect(() => {
     if (!open || !downloadUrl) return
     let active = true
-    QRCode.toDataURL(downloadUrl, { width: 220, margin: 1, errorCorrectionLevel: 'M' })
+    QRCode.toDataURL(downloadQrUrl, { width: 220, margin: 1, errorCorrectionLevel: 'M' })
       .then((dataUrl) => {
         if (active) setApkQrCode(dataUrl)
       })
@@ -96,7 +99,7 @@ export default function InstallAppWidget() {
         if (active) setError(qrError instanceof Error ? qrError.message : 'Could not generate the APK QR code.')
       })
     return () => { active = false }
-  }, [open, downloadUrl])
+  }, [open, downloadUrl, downloadQrUrl])
 
   async function installApp() {
     if (!installPrompt) return

@@ -2,8 +2,10 @@
 const ALLOWED_ORIGINS = new Set([
   'https://i-waste.org',
   'https://www.i-waste.org',
+  'https://localhost',
   'https://i-waste.mananghaya-justine-01.workers.dev',
-  'http://localhost:5173'
+  'http://localhost:5173',
+  'http://localhost',
 ])
 
 function corsHeaders(origin) {
@@ -55,6 +57,10 @@ export default {
     }
 
     const origin = request.headers.get('Origin')
+
+    if (requestUrl.pathname === '/download' || requestUrl.pathname === '/download/') {
+      return Response.redirect('https://i-waste.org/downloads/i-WASTE.apk', 302)
+    }
 
     // Preserve existing frontend asset handling
     if (requestUrl.pathname !== '/api' && !requestUrl.pathname.startsWith('/api/')) {

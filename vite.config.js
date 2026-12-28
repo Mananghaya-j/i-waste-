@@ -56,11 +56,13 @@ export default defineConfig(({ mode }) => {
     "base-uri 'self'",
     "object-src 'none'",
     "form-action 'self'",
-    "script-src 'self'",
+    "script-src 'self' https://static.cloudflareinsights.com",
+    "script-src-attr 'none'",
     `style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`,
     `font-src 'self' data: https://fonts.gstatic.com`,
     `img-src 'self' data: blob: ${apiOrigin} https://tile.openstreetmap.org`,
     `connect-src 'self' ${apiOrigin} https://tile.openstreetmap.org https://overpass-api.de https://nominatim.openstreetmap.org ${localConnectOrigins.join(' ')}`,
+    'upgrade-insecure-requests',
   ].join('; ')
 
   return {
