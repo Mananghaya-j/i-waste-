@@ -19,17 +19,17 @@ The backend is a separate Node.js and PostgreSQL service. For production, use TL
 
 ## Test on a phone
 
-Use the deployed HTTPS site or expose a preview over a secure HTTPS tunnel. Production QR codes use the website's origin; set `VITE_PUBLIC_URL` only for local or tunnel testing. A phone cannot access a development server through its own `localhost`; use the computer's reachable HTTPS origin.
+Use the deployed HTTPS site or expose a preview over a secure HTTPS tunnel. The install panel's QR code points directly to the configured APK download URL. A phone cannot access a development server through its own `localhost`; use the computer's reachable HTTPS origin.
 
-Open the site on the phone and scan the install widget's website QR code. The device must be able to reach both the frontend and configured API.
+Open the site on the phone and scan the install widget's APK QR code to download the Android installer. The device must be able to reach both the frontend and configured API.
 
-For a local Wi-Fi demo, set `VITE_PUBLIC_URL=http://<computer-LAN-IP>:5173` in the root `.env.local`, restart Vite, and scan the install widget's website QR code. The phone and computer must be on the same trusted Wi-Fi network. The Vite server is configured to listen on network interfaces; allow port 5173 only on the private network if the firewall prompts. Do not use `localhost` in the QR URL, because on a phone it refers to the phone itself. Browser-based device location requires a secure HTTPS origin; the local HTTP LAN demo can display an explanatory message instead. Native apps require the device to grant location permission.
+For a local Wi-Fi demo, set `VITE_APP_DOWNLOAD_URL` to a reachable direct `.apk` URL in the root `.env.local`, restart Vite, and scan the install widget's APK QR code. The phone and computer must be on the same trusted Wi-Fi network. The Vite server is configured to listen on network interfaces; allow port 5173 only on the private network if the firewall prompts. Do not use `localhost` in the QR URL, because on a phone it refers to the phone itself. Browser-based device location requires a secure HTTPS origin; the local HTTP LAN demo can display an explanatory message instead. Native apps require the device to grant location permission.
 
 ## Android packaging
 
 - Build the existing Capacitor Android app with `npm run mobile:sync`, then run `.\gradlew.bat assembleRelease` from `android`. Mobile builds use `https://i-waste.org/api` by default and reject a different API base URL.
 - Configure release signing with `ANDROID_KEYSTORE_PATH`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, and `ANDROID_KEY_PASSWORD` in the build environment or CI secret store. Keep the keystore and credentials private; retain the same keystore for future app updates.
-- Place the signed APK at `public/downloads/i-WASTE.apk`. The website's install panel provides the direct download link and QR code; `public/_headers` sets the APK MIME type and attachment disposition. Production defaults to `https://i-waste.org/downloads/i-WASTE.apk`; set `VITE_APP_DOWNLOAD_URL` only to override it.
-- The website QR opens the site; the APK QR downloads the APK. For tunnel testing, set `VITE_PUBLIC_URL` to the tunnel origin during development.
+- Place the signed APK at `public/downloads/i-WASTE.apk`. The website's install panel provides the direct download link and QR code; `public/_headers` sets the APK MIME type and attachment disposition. The download URL defaults to `https://i-waste.org/downloads/i-WASTE.apk` in every environment; set `VITE_APP_DOWNLOAD_URL` only to override it.
+- The install panel shows only the APK QR code, which points directly to the APK download URL.
 - For an Android Trusted Web Activity, replace the placeholders in `public/.well-known/assetlinks.json` with the exact Android application ID and signing-certificate SHA-256 fingerprint, then publish and verify that file on the same HTTPS origin.
 - iOS distribution uses Apple signing and provisioning; it does not use `assetlinks.json`.

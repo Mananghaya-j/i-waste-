@@ -50,7 +50,6 @@
 .pwa-instructions,
 .pwa-installed { margin: 16px 0 0; padding: 0.75em; border-radius: 12px; color: #365b3d; background: #f0f7ef; font-size: 0.75rem; line-height: 1.55; }
 .pwa-instructions p { margin: 5px 0 0; color: #5a765e; }
-.pwa-qr-list { display: grid; gap: 10px; }
 .pwa-qr { display: grid; justify-items: center; gap: 9px; margin-top: 16px; padding: 0.875em; border: 1px solid #e1ece4; border-radius: 14px; text-align: center; }
 .pwa-qr--apk { margin-top: 0; border-color: #b8d8c0; background: #f7fbf6; }
 .pwa-qr > strong { color: #244b30; font-size: 0.75rem; }

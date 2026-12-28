@@ -2,6 +2,7 @@
 const ALLOWED_ORIGINS = new Set([
   'https://i-waste.org',
   'https://www.i-waste.org',
+  'capacitor://localhost',
   'https://localhost',
   'https://i-waste.mananghaya-justine-01.workers.dev',
   'http://localhost:5173',
@@ -67,6 +68,10 @@ export default {
       return env.ASSETS.fetch(request)
     }
 
+    if (origin && !ALLOWED_ORIGINS.has(origin)) {
+      return apiError(403, 'CORS_ORIGIN_DENIED', 'Origin is not allowed by CORS.', origin)
+    }
+
     // Answer CORS preflight without touching the backend
     if (request.method === 'OPTIONS') {
       const cors = corsHeaders(origin)
@@ -100,8 +105,9 @@ export default {
     const headers = new Headers(request.headers)
     headers.set('X-Forwarded-Host', requestUrl.host)
     headers.set('X-Forwarded-Proto', 'https')
-    // Present the call to the backend as same-origin so its origin allowlist
-    // does not reject browser requests coming from the public site.
+    // The Worker enforces the external origin allowlist. Present accepted
+    // requests as the trusted site origin for the backend CSRF check.
+    headers.set('Origin', 'https://i-waste.org')
 
     // Preserve HTTP method, body, and authentication headers
     const backendRequest = new Request(backendUrl, request)
