@@ -67,33 +67,32 @@ export async function updatePersonnel(id, input, req) {
   })
 }
 
+export async function deletePersonnelInTransaction(tx, id, req) {
+  const current = await tx.personnel.findUnique({ where: { id }, select: { id: true } })
+  if (!current) throw notFound('Personnel record not found.')
+
+  const assignmentCount = await tx.requestPersonnelAssignment.count({ where: { personnelId: id } })
+  if (assignmentCount) {
+    throw new AppError(
+      409,
+      'This personnel record is assigned to requests and cannot be deleted. Deactivate it instead.',
+      'PERSONNEL_HAS_ASSIGNMENTS',
+    )
+  }
+
+  await tx.personnel.delete({ where: { id } })
+  await writeAudit(tx, req, {
+    action: 'PERSONNEL_DELETED',
+    entityType: 'Personnel',
+    entityId: id,
+  })
+}
+
 export async function deletePersonnel(id, req) {
-  await prisma.$transaction(async (tx) => {
-    const current = await tx.personnel.findUnique({
-      where: { id },
-      select: { id: true, createdById: true },
-    })
-    if (!current) throw notFound('Personnel record not found.')
-    if (current.createdById !== null) {
-      throw new AppError(409, 'Only personnel records without an associated user can be deleted.', 'PERSONNEL_ASSOCIATED')
-    }
-
-    const assignmentCount = await tx.requestPersonnelAssignment.count({ where: { personnelId: id } })
-    if (assignmentCount) {
-      throw new AppError(
-        409,
-        'This personnel record is assigned to requests and cannot be deleted. Deactivate it instead.',
-        'PERSONNEL_HAS_ASSIGNMENTS',
-      )
-    }
-
-    await tx.personnel.delete({ where: { id } })
-    await writeAudit(tx, req, {
-      action: 'PERSONNEL_DELETED',
-      entityType: 'Personnel',
-      entityId: id,
-    })
-  }, { isolationLevel: 'Serializable' })
+  await prisma.$transaction(
+    (tx) => deletePersonnelInTransaction(tx, id, req),
+    { isolationLevel: 'Serializable' },
+  )
 }
 
 export async function listInvestigators() {

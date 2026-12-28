@@ -1,11 +1,12 @@
 import { Capacitor } from '@capacitor/core'
 import { SecureStorage } from '@aparajita/capacitor-secure-storage'
+import { resolveApiBaseUrl } from '../utils/apiBaseUrl.js'
 
+const isNativeApp = Capacitor.isNativePlatform()
 const configuredApiUrl = import.meta.env.VITE_API_URL || import.meta.env.VITE_API_BASE_URL ||
   (import.meta.env.MODE === 'mobile' ? 'https://i-waste.org/api' : undefined)
-const API_BASE_URL = (configuredApiUrl || '/api').replace(/\/+$/, '')
+const API_BASE_URL = resolveApiBaseUrl(window.location.hostname, isNativeApp, configuredApiUrl)
 const API_REQUEST_TIMEOUT_MS = 45000
-const isNativeApp = Capacitor.isNativePlatform()
 const apiUrl = new URL(API_BASE_URL, window.location.origin)
 if (!['http:', 'https:'].includes(apiUrl.protocol)) {
   throw new Error('VITE_API_URL must use HTTP or HTTPS.')

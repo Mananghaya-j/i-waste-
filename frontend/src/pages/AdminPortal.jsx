@@ -2123,12 +2123,12 @@ function UserRoleManagement({
     ...account,
     personnelRecords: personnelByCreator.get(account.id) || [],
   }))
-  const unassignedPersonnel = personnel.filter((person) => !person.createdById)
-  const UnassignedPersonnelFooter = () => unassignedPersonnel.length ? (
-    <section className="admin-user-personnel-unassigned" aria-label="Unassigned personnel">
-      <div className="admin-user-personnel-group__heading"><strong>Personnel without an associated user</strong><span>{unassignedPersonnel.length} records</span></div>
+  const personnelWithoutRecordedCreator = personnel.filter((person) => !person.createdById)
+  const UnassignedPersonnelFooter = () => personnelWithoutRecordedCreator.length ? (
+    <section className="admin-user-personnel-unassigned" aria-label="Personnel with no recorded creator">
+      <div className="admin-user-personnel-group__heading"><strong>Personnel with no recorded creator</strong><span>{personnelWithoutRecordedCreator.length} records</span></div>
       <div className="admin-user-personnel-group__list">
-        {unassignedPersonnel.map((person) => (
+        {personnelWithoutRecordedCreator.map((person) => (
           <PersonnelEditor
             key={person.id}
             person={person}
@@ -2166,9 +2166,9 @@ function UserRoleManagement({
         serverPagination={serverPagination}
         expandableRows
         expandableRowsComponent={UserPersonnelGroup}
-        expandableRowsComponentProps={{ onUpdate: onUpdatePersonnel }}
+        expandableRowsComponentProps={{ onUpdate: onUpdatePersonnel, onDelete: setDeletingPersonnel }}
         expandableRowDisabled={(account) => !account.personnelRecords.length}
-        footerComponent={unassignedPersonnel.length ? UnassignedPersonnelFooter : undefined}
+        footerComponent={personnelWithoutRecordedCreator.length ? UnassignedPersonnelFooter : undefined}
       />
       {deletingAccount && <ConfirmationDialog
         title="Delete user account?"
@@ -2184,7 +2184,7 @@ function UserRoleManagement({
       />}
       {deletingPersonnel && <ConfirmationDialog
         title="Delete personnel record?"
-        message={`Permanently delete the personnel record for ${deletingPersonnel.fullName}? Only records without an associated user can be deleted, and records assigned to requests must be deactivated instead.`}
+        message={`Permanently delete the personnel record for ${deletingPersonnel.fullName}? Records assigned to requests must be deactivated instead.`}
         confirmLabel="Delete personnel"
         danger
         onCancel={() => setDeletingPersonnel(null)}
@@ -2198,7 +2198,7 @@ function UserRoleManagement({
   )
 }
 
-function UserPersonnelGroup({ data, onUpdate }) {
+function UserPersonnelGroup({ data, onUpdate, onDelete }) {
   return (
     <section className="admin-user-personnel-group" aria-label={`Personnel created by ${data.fullName}`}>
       <div className="admin-user-personnel-group__heading">
@@ -2207,7 +2207,7 @@ function UserPersonnelGroup({ data, onUpdate }) {
       </div>
       <div className="admin-user-personnel-group__list">
         {data.personnelRecords.map((person) => (
-          <PersonnelEditor key={person.id} person={person} onUpdate={onUpdate} />
+          <PersonnelEditor key={person.id} person={person} onUpdate={onUpdate} onDelete={onDelete} />
         ))}
       </div>
     </section>
