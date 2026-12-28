@@ -1,6 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import QRCode from 'qrcode'
 import '../styles/installAppWidget.css'
+
+function getPublicAppUrl() {
+  const configuredUrl = import.meta.env.PROD ? '' : import.meta.env.VITE_PUBLIC_URL?.trim()
+  const url = new URL(configuredUrl || window.location.origin)
+  if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) {
+    throw new Error('Set VITE_PUBLIC_URL to a valid public HTTP or HTTPS URL.')
+  }
+  return new URL('/', url).href
+}
 
 function getDownloadUrl() {
   const configuredUrl = import.meta.env.VITE_APP_DOWNLOAD_URL?.trim() ||
@@ -31,13 +40,21 @@ export default function InstallAppWidget() {
   const [isInstalled, setIsInstalled] = useState(
     () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true,
   )
+  const [qrCode, setQrCode] = useState('')
   const [apkQrCode, setApkQrCode] = useState('')
   const [error, setError] = useState('')
   const isIos = /iphone|ipad|ipod/i.test(navigator.userAgent)
   const { url: downloadUrl, error: downloadError } = getDownloadUrl()
+  const publicUrl = useMemo(() => {
+    try {
+      return { url: getPublicAppUrl(), error: '' }
+    } catch (urlError) {
+      return { url: '', error: urlError instanceof Error ? urlError.message : 'Could not generate the QR code.' }
+    }
+  }, [])
   const downloadQrUrl = import.meta.env.PROD
     ? 'https://i-waste.org/downloads/i-WASTE.apk'
-    : downloadUrl || new URL('/downloads/i-WASTE.apk', window.location.origin).href
+    : downloadUrl || new URL('/downloads/i-WASTE.apk', publicUrl.url || window.location.origin).href
 
   useEffect(() => {
     function handleInstallPrompt(event) {
@@ -57,6 +74,19 @@ export default function InstallAppWidget() {
       window.removeEventListener('appinstalled', handleInstalled)
     }
   }, [])
+
+  useEffect(() => {
+    if (!open || publicUrl.error) return
+    let active = true
+    QRCode.toDataURL(publicUrl.url, { width: 220, margin: 1, errorCorrectionLevel: 'M' })
+      .then((dataUrl) => {
+        if (active) setQrCode(dataUrl)
+      })
+      .catch((qrError) => {
+        if (active) setError(qrError instanceof Error ? qrError.message : 'Could not generate the QR code.')
+      })
+    return () => { active = false }
+  }, [open, publicUrl])
 
   useEffect(() => {
     if (!open || !downloadUrl) return
@@ -111,6 +141,13 @@ export default function InstallAppWidget() {
           )}
 
           <div className="pwa-qr-list">
+            <div className="pwa-qr">
+              <strong>Scan to open i-WASTE</strong>
+              {qrCode
+                ? <img src={qrCode} alt="QR code to open the i-WASTE website" width="180" height="180" />
+                : !error && <span className="pwa-qr-loading" role="status">Preparing QR code…</span>}
+              <small>{publicUrl.url || window.location.origin}</small>
+            </div>
             {downloadUrl && (
               <div className="pwa-qr pwa-qr--apk">
                 <strong>Scan to download the Android APK</strong>
@@ -134,7 +171,7 @@ export default function InstallAppWidget() {
           {!downloadUrl && !downloadError && (
             <p className="pwa-download-unavailable">Android APK download isn’t configured yet.</p>
           )}
-          {(error || downloadError) && <p className="pwa-error" role="alert">{error || downloadError}</p>}
+          {(error || publicUrl.error || downloadError) && <p className="pwa-error" role="alert">{error || publicUrl.error || downloadError}</p>}
         </section>
       )}
       <button
