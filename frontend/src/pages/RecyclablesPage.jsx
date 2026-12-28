@@ -98,6 +98,10 @@ export default function RecyclablesPage() {
                 <FileUpload id="recyclables-photos" label="Photos of recyclable materials" multiple required value={form.photos} help="Add 1–5 JPG, PNG, or WebP photos (up to 5 MB each)." onChange={(photos) => { setForm((current) => ({ ...current, photos })); setError('') }} />
               </div>
             )}
+            <label className="service-field">
+              <span>Preferred collection or drop-off date <i aria-hidden="true">*</i></span>
+              <input name="preferredDate" type="date" value={form.preferredDate} onChange={updateField} required />
+            </label>
           </section>
           {error && <p className="service-form-error" role="alert">{error}</p>}
           <div className="service-submit-row"><p>Enter each recyclable material and its estimated volume.</p><button className="service-submit-button" type="submit" disabled={submitting}>{submitting ? 'Submitting request…' : 'Submit recyclable request'}</button></div>

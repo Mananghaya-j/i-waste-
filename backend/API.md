@@ -47,7 +47,7 @@ Email verification is currently not required for login. The verification endpoin
 - `POST /tree-requests` — tree cutting/pruning; multipart `photo` is required. A DENR reference or `denrDocument` may be included for private-land requests but is optional for submission.
 - `POST /waterway-requests` — multipart `photo` is required.
 - `POST /environmental-reports` — multipart `photo` is required; the resident selects illegal dumping or missed collection. `anonymous=true` omits reporter identity; identified reports require a phone number or email.
-- `POST /recyclables-requests` — multipart `photos` (1-5) required; stores the resident's material, pickup address, fulfillment, and preferred date.
+- `POST /recyclables-requests` — multipart `materials` JSON array (one to eight unique material types with liters per material), `materialType` matching the first entry, `fulfillment`, and `preferredDate`; `pickupAddress` and 1-5 `photos` are required for `Pickup` and omitted for `Drop-off`. Older clients may continue sending the existing single `materialType` and optional estimated weight fields.
 - `GET /{pickup-requests|tree-requests|waterway-requests|environmental-reports|recyclables-requests}` — authenticated, paginated list; residents see their own records, admins see all.
 - `GET /{collection}/track/:referenceNo` — public status tracking; does not return reporter contact details.
 - `GET /requests/track/:referenceNo` — public tracker resolving any supported request prefix and returning a status history timeline. Recyclable requests include `salePricePhp` only when an administrator has set a total sale amount; other request types never expose it.

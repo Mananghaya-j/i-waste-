@@ -60,7 +60,7 @@ export default function WaterwayRequestForm() {
         <ServiceSuccess
           request={request}
           title="Waterway cleaning ticket created"
-          detail="Your public waterway location, issue details, and photo evidence have been recorded by the demo service."
+          detail="Your public waterway location, issue details, and photo evidence were submitted to i-WASTE."
           onReset={resetForm}
         />
       ) : (

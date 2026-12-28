@@ -254,9 +254,16 @@ export function validateRecyclablesRequest(input) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) {
     return invalid('form', 'Enter recyclable material details to continue.')
   }
-  const { fullName = '', contactNumber, materials, photos, pickupAddress = '', fulfillment } = input
+  const { fullName = '', contactNumber, materials, photos, pickupAddress = '', fulfillment, preferredDate } = input
   if (!isValidOptionalName(fullName)) return invalid('fullName', 'Enter a valid name or leave it blank to submit anonymously.')
   if (!isValidContactNumber(contactNumber)) return invalid('contactNumber', 'Enter a valid contact number with 7–15 digits.')
+  if (typeof preferredDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(preferredDate)) {
+    return invalid('preferredDate', 'Choose a valid preferred collection or drop-off date.')
+  }
+  const parsedPreferredDate = new Date(`${preferredDate}T00:00:00.000Z`)
+  if (!Number.isFinite(parsedPreferredDate.getTime()) || parsedPreferredDate.toISOString().slice(0, 10) !== preferredDate) {
+    return invalid('preferredDate', 'Choose a valid preferred collection or drop-off date.')
+  }
   const allowedTypes = [...RECYCLABLE_TYPES, 'Other']
   if (!Array.isArray(materials) || !materials.length || materials.length > allowedTypes.length) {
     return invalid('materials', 'Add at least one recyclable material.')
@@ -290,6 +297,7 @@ export function validateRecyclablesRequest(input) {
       photos: Array.isArray(photos) ? photos : [],
       pickupAddress: fulfillment === 'Pickup' ? pickupAddress.trim() : '',
       fulfillment,
+      preferredDate,
     },
   }
 }

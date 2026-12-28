@@ -66,15 +66,54 @@ export const environmentalReportSchema = z.object({
   }
 })
 
+const recyclableMaterialTypes = ['Plastic', 'Paper', 'Cardboard', 'Glass', 'Metal', 'Aluminum', 'Electronic Waste', 'Other']
+const recyclableMaterialSchema = z.object({
+  materialType: z.enum(recyclableMaterialTypes),
+  otherMaterialType: z.string().trim().max(60).optional().or(z.literal('')),
+  volumeLiters: z.coerce.number().positive().max(100000),
+}).strict().superRefine((value, ctx) => {
+  if (value.materialType === 'Other' && !value.otherMaterialType?.trim()) {
+    ctx.addIssue({ code: 'custom', path: ['otherMaterialType'], message: 'Describe the other material.' })
+  }
+  if (value.materialType !== 'Other' && value.otherMaterialType) {
+    ctx.addIssue({ code: 'custom', path: ['otherMaterialType'], message: 'A custom material name is only valid for Other.' })
+  }
+})
+
+const recyclableMaterials = z.preprocess((value) => {
+  if (typeof value !== 'string') return value
+  try {
+    return JSON.parse(value)
+  } catch {
+    return value
+  }
+}, z.array(recyclableMaterialSchema).min(1).max(recyclableMaterialTypes.length)).optional()
+
+const optionalPickupAddress = z.preprocess(
+  (value) => typeof value === 'string' && !value.trim() ? undefined : value,
+  z.string().trim().min(4).max(300).optional(),
+)
+
 export const recyclablesSchema = z.object({
   fullName: optionalName,
   contactNumber: contact,
-  materialType: z.enum(['Plastic', 'Paper', 'Cardboard', 'Glass', 'Metal', 'Aluminum', 'Electronic Waste']),
+  materialType: z.enum(recyclableMaterialTypes),
+  materials: recyclableMaterials,
   estimatedWeightKg: z.coerce.number().positive().max(10000).optional(),
-  pickupAddress: z.string().trim().min(4).max(300),
+  pickupAddress: optionalPickupAddress,
   fulfillment: z.enum(['Pickup', 'Drop-off']),
   preferredDate: z.coerce.date(),
-}).strict()
+}).strict().superRefine((value, ctx) => {
+  if (value.fulfillment === 'Pickup' && !value.pickupAddress) {
+    ctx.addIssue({ code: 'custom', path: ['pickupAddress'], message: 'A pickup address is required for pickup.' })
+  }
+  if (value.materials?.length && value.materialType !== value.materials[0].materialType) {
+    ctx.addIssue({ code: 'custom', path: ['materialType'], message: 'The primary material must match the first material entry.' })
+  }
+  if (value.materials && new Set(value.materials.map(({ materialType }) => materialType)).size !== value.materials.length) {
+    ctx.addIssue({ code: 'custom', path: ['materials'], message: 'Each material type can only be listed once.' })
+  }
+})
 
 export const statusUpdateSchema = z.object({
   status: requestStatus,

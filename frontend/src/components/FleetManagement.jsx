@@ -205,6 +205,7 @@ function FleetManagement() {
   const [tripGuideId, setTripGuideId] = useState('')
   const [tripEstimatedArrival, setTripEstimatedArrival] = useState('')
   const [pendingDispatch, setPendingDispatch] = useState(false)
+  const [routeDispatchOpen, setRouteDispatchOpen] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -812,15 +813,15 @@ function FleetManagement() {
   const suggestedRoads = connectedRoadOptions(roadNetwork, selectedRoads)
 
   const fleetColumns = [
-    { id: 'truckId', name: 'Truck', sortable: true, selector: (truck) => truck.truckId, cell: (truck) => <>{truck.truckId}<small>{truck.plateNumber}</small></> },
-    { id: 'status', name: 'Status', sortable: true, selector: (truck) => truck.status, cell: (truck) => truck.status.replaceAll('_', ' ') },
-    { id: 'route', name: 'Assigned route', sortable: true, selector: (truck) => visibleTickets.find((ticket) => ticket.truckId === truck.id)?.route?.name || '', cell: (truck) => {
+    { id: 'truckId', name: 'Truck', minWidth: '145px', sortable: true, selector: (truck) => truck.truckId, cell: (truck) => <>{truck.truckId}<small>{truck.plateNumber}</small></> },
+    { id: 'status', name: 'Status', minWidth: '140px', sortable: true, selector: (truck) => truck.status, cell: (truck) => truck.status.replaceAll('_', ' ') },
+    { id: 'route', name: 'Assigned route', minWidth: '180px', sortable: true, selector: (truck) => visibleTickets.find((ticket) => ticket.truckId === truck.id)?.route?.name || '', cell: (truck) => {
       const activeTicket = activeTickets.find((ticket) => ticket.truckId === truck.id)
       const latestTicket = visibleTickets.find((ticket) => ticket.truckId === truck.id)
       const route = activeTicket?.route || (latestTicket?.status === 'CANCELLED' ? null : latestTicket?.route)
       return <>{route?.name || '—'}{activeTicket && <small>{activeTicket.tripNo}</small>}</>
     } },
-    { id: 'position', name: 'Current stop', sortable: true, selector: (truck) => truck.currentStreet || '', cell: (truck) => truck.currentStreet || '—' },
+    { id: 'position', name: 'Current stop', minWidth: '200px', sortable: true, selector: (truck) => truck.currentStreet || '', cell: (truck) => truck.currentStreet || '—' },
     { id: 'actions', name: 'Action', width: '220px', cell: (truck) => {
       const activeTicket = activeTickets.find((ticket) => ticket.truckId === truck.id)
       return <div className="admin-actions admin-fleet-row-actions">
@@ -852,48 +853,67 @@ function FleetManagement() {
               <article><span>Idle trucks</span><strong>{visibleTrucks.filter((truck) => truck.status === 'IDLE').length}</strong></article>
               <article><span>Routes completed</span><strong>{completedTickets.length}</strong></article>
             </div>
-            <form className="admin-form admin-form--wide" onSubmit={startTrip}>
-              <h4>Assign an active route to an available truck</h4>
-              <div className="admin-junkshop-grid">
-                <label>Idle or route-completed truck
-                  <select value={tripTruckId} onChange={(event) => setTripTruckId(event.target.value)} required>
-                    <option value="">Select an available truck</option>
-                    {assignableTrucks.map((truck) => <option key={truck.id} value={truck.id}>{truck.truckId} · {truck.plateNumber} · {truck.status.replaceAll('_', ' ').toLowerCase()}</option>)}
-                  </select>
-                </label>
-                <label>Active route
-                  <select value={tripRouteId} onChange={(event) => setTripRouteId(event.target.value)} required>
-                    <option value="">Select a route</option>
-                    {routes.filter((route) => route.isActive).map((route) => <option key={route.id} value={route.id}>{route.name}</option>)}
-                  </select>
-                </label>
+            <section className="admin-form admin-form--wide admin-route-dispatch" aria-labelledby="route-dispatch-title">
+              <div className="admin-route-dispatch__heading">
+                <div>
+                  <h4 id="route-dispatch-title">Route dispatch</h4>
+                  <small>Assign an active route to an available truck.</small>
+                </div>
+                <button
+                  type="button"
+                  className="admin-button"
+                  aria-expanded={routeDispatchOpen}
+                  aria-controls="route-dispatch-form"
+                  onClick={() => setRouteDispatchOpen((open) => !open)}
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    {routeDispatchOpen ? <path d="M5 12h14" /> : <path d="M12 5v14M5 12h14" />}
+                  </svg>
+                  {routeDispatchOpen ? 'Close assignment' : 'Assign active route'}
+                </button>
               </div>
-              <div className="admin-junkshop-grid">
-                <label>Guide assigned to this truck (optional)
-                  <select value={tripGuideId} onChange={(event) => setTripGuideId(event.target.value)}>
-                    <option value="">No Guide · use estimated arrival</option>
-                    {guides.map((guide) => <option key={guide.id} value={guide.id}>{guide.fullName}</option>)}
-                  </select>
-                </label>
-                <label>Estimated route arrival{tripGuideId ? ' (optional)' : ''}
-                  <input
-                    type="datetime-local"
-                    value={tripEstimatedArrival}
-                    onChange={(event) => setTripEstimatedArrival(event.target.value)}
-                    required={!tripGuideId}
-                  />
-                </label>
-              </div>
-              <p className="admin-panel-note">
-                {tripGuideId
-                  ? 'The Guide’s phone can share GPS only after this dispatch is confirmed and the Guide starts tracking.'
-                  : 'No Guide is assigned. Enter an estimated arrival time to show residents the planned schedule.'}
-              </p>
-              <p className="admin-panel-note">Unloading trucks must be marked idle before they can be assigned another route.</p>
-              <button className="admin-button" disabled={saving || !tripTruckId || !tripRouteId || (!tripGuideId && !tripEstimatedArrival)}>
-                Review and confirm dispatch
-              </button>
-            </form>
+              <form id="route-dispatch-form" className="admin-route-dispatch__form" hidden={!routeDispatchOpen} onSubmit={startTrip}>
+                  <div className="admin-junkshop-grid">
+                    <label>Idle or route-completed truck
+                      <select value={tripTruckId} onChange={(event) => setTripTruckId(event.target.value)} required>
+                        <option value="">Select an available truck</option>
+                        {assignableTrucks.map((truck) => <option key={truck.id} value={truck.id}>{truck.truckId} · {truck.plateNumber} · {truck.status.replaceAll('_', ' ').toLowerCase()}</option>)}
+                      </select>
+                    </label>
+                    <label>Active route
+                      <select value={tripRouteId} onChange={(event) => setTripRouteId(event.target.value)} required>
+                        <option value="">Select a route</option>
+                        {routes.filter((route) => route.isActive).map((route) => <option key={route.id} value={route.id}>{route.name}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                  <div className="admin-junkshop-grid">
+                    <label>Guide assigned to this truck (optional)
+                      <select value={tripGuideId} onChange={(event) => setTripGuideId(event.target.value)}>
+                        <option value="">No Guide · use estimated arrival</option>
+                        {guides.map((guide) => <option key={guide.id} value={guide.id}>{guide.fullName}</option>)}
+                      </select>
+                    </label>
+                    <label>Estimated route arrival{tripGuideId ? ' (optional)' : ''}
+                      <input
+                        type="datetime-local"
+                        value={tripEstimatedArrival}
+                        onChange={(event) => setTripEstimatedArrival(event.target.value)}
+                        required={!tripGuideId}
+                      />
+                    </label>
+                  </div>
+                  <p className="admin-panel-note">
+                    {tripGuideId
+                      ? 'The Guide’s phone can share GPS only after this dispatch is confirmed and the Guide starts tracking.'
+                      : 'No Guide is assigned. Enter an estimated arrival time to show residents the planned schedule.'}
+                  </p>
+                  <p className="admin-panel-note">Unloading trucks must be marked idle before they can be assigned another route.</p>
+                  <button className="admin-button" disabled={saving || !tripTruckId || !tripRouteId || (!tripGuideId && !tripEstimatedArrival)}>
+                    Review and confirm dispatch
+                  </button>
+              </form>
+            </section>
 
             <section className="admin-form admin-form--wide" aria-labelledby="active-routes-title">
               <div className="admin-panel-heading admin-fleet-table-heading">

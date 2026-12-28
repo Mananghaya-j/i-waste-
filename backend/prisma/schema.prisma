@@ -417,10 +417,11 @@ model RecyclablesRequest {
   fullName           String?       @map("full_name") @db.VarChar(120)
   contactNumber      String        @map("contact_number") @db.VarChar(24)
   materialType       String        @map("material_type") @db.VarChar(80)
+  materials          Json?
   estimatedWeightKg  Decimal?      @map("estimated_weight_kg") @db.Decimal(10, 2)
   actualCollectedKg  Decimal?      @map("actual_collected_kg") @db.Decimal(10, 2)
   salePricePhp       Decimal?      @map("sale_price_php") @db.Decimal(10, 2)
-  pickupAddress      String        @map("pickup_address") @db.VarChar(300)
+  pickupAddress      String?       @map("pickup_address") @db.VarChar(300)
   fulfillment        String        @db.VarChar(16)
   preferredDate      DateTime      @map("preferred_date") @db.Date
   status             RequestStatus @default(SUBMITTED)

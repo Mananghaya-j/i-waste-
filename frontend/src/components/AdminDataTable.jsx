@@ -1,3 +1,4 @@
+import { useRef, useState } from 'react'
 import DataTable from 'react-data-table-component'
 import AdminTableEmpty from './AdminTableEmpty.jsx'
 
@@ -12,11 +13,79 @@ const tableStyles = {
   noData: { style: { padding: '12px', backgroundColor: '#fff' } },
 }
 
-export default function AdminDataTable({ columns, data, emptyTitle, emptyDetail, keyField = 'id', defaultSortFieldId, defaultSortAsc = true, serverPagination, expandableRows = false, expandableRowsComponent, expandableRowsComponentProps, expandableRowDisabled, footerComponent }) {
+export default function AdminDataTable({ columns, data, emptyTitle, emptyDetail, keyField = 'id', defaultSortFieldId, defaultSortAsc = true, serverPagination, expandableRows = false, expandableRowsComponent, expandableRowsComponentProps, expandableRowDisabled, footerComponent, className = '' }) {
+  const tableRef = useRef(null)
+  const sortableColumns = columns.filter((column) => column.sortable && column.id != null && typeof column.name === 'string')
+  const initialSortId = sortableColumns.some((column) => String(column.id) === String(defaultSortFieldId))
+    ? String(defaultSortFieldId)
+    : ''
+  const [mobileSortId, setMobileSortId] = useState(initialSortId)
+  const [mobileSortAsc, setMobileSortAsc] = useState(defaultSortAsc)
+
+  function activateSort(columnId) {
+    const header = [...(tableRef.current?.querySelectorAll('[role="columnheader"][data-column-id]') || [])]
+      .find((element) => element.getAttribute('data-column-id') === String(columnId))
+    header?.click()
+  }
+
+  function selectMobileSort(event) {
+    const nextSortId = event.target.value
+    setMobileSortId(nextSortId)
+    if (nextSortId) {
+      setMobileSortAsc(defaultSortAsc)
+      activateSort(nextSortId)
+    }
+  }
+
+  function toggleMobileSortDirection() {
+    if (!mobileSortId) return
+    activateSort(mobileSortId)
+    setMobileSortAsc((current) => !current)
+  }
+
+  const responsiveColumns = columns.map((column) => ({
+    ...column,
+    cell: (row, rowIndex, renderedColumn, id) => {
+      const content = typeof column.cell === 'function'
+        ? column.cell(row, rowIndex, renderedColumn, id)
+        : typeof column.selector === 'function'
+          ? column.selector(row, rowIndex)
+          : typeof column.selector === 'string'
+            ? row[column.selector]
+            : row[column.id]
+      return (
+        <div className="admin-data-table__mobile-cell">
+          <span className="admin-data-table__mobile-label">{column.name}</span>
+          <div className="admin-data-table__mobile-value">{content}</div>
+        </div>
+      )
+    },
+  }))
+
   return (
-    <div className="admin-data-table">
+    <div ref={tableRef} className={`admin-data-table${className ? ` ${className}` : ''}`}>
+      {sortableColumns.length > 0 && (
+        <div className="admin-data-table__mobile-sort">
+          <label>
+            Sort by
+            <select aria-label="Sort table by" value={mobileSortId} onChange={selectMobileSort}>
+              {!mobileSortId && <option value="">Choose a field</option>}
+              {sortableColumns.map((column) => <option key={column.id} value={String(column.id)}>{column.name}</option>)}
+            </select>
+          </label>
+          <button
+            type="button"
+            className="admin-button admin-button--quiet-dark"
+            aria-label={mobileSortAsc ? 'Switch to descending order' : 'Switch to ascending order'}
+            disabled={!mobileSortId}
+            onClick={toggleMobileSortDirection}
+          >
+            {mobileSortAsc ? 'Ascending' : 'Descending'}
+          </button>
+        </div>
+      )}
       <DataTable
-        columns={columns}
+        columns={responsiveColumns}
         data={data}
         keyField={keyField}
         customStyles={tableStyles}

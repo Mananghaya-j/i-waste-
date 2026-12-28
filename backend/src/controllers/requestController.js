@@ -10,7 +10,8 @@ function requireFile(req, field) {
 export async function create(kind, req, res) {
   if (kind === 'tree') requireFile(req, 'photo')
   if (kind === 'waterway') requireFile(req, 'photo')
-  if (kind === 'environmental' || kind === 'recyclables') requireFile(req, kind === 'recyclables' ? 'photos' : 'photo')
+  if (kind === 'environmental') requireFile(req, 'photo')
+  if (kind === 'recyclables' && req.body.fulfillment === 'Pickup') requireFile(req, 'photos')
   const record = await requestService.createRequest(kind, req.body, req, collectFiles(req.files))
   res.status(201).json({ data: record })
 }

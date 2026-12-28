@@ -53,7 +53,7 @@ export default function TreeRequestForm() {
         <ServiceSuccess
           request={request}
           title="Tree service ticket created"
-          detail="Your tree location, request details, and photo evidence have been recorded by the demo service."
+          detail="Your tree location, request details, and photo evidence were submitted to i-WASTE."
           onReset={resetForm}
         />
       ) : (

@@ -24,6 +24,7 @@ import InstallAppWidget from '../components/InstallAppWidget.jsx'
 import NativeRuntime from '../components/NativeRuntime.jsx'
 import AppStartupLoader from '../components/AppStartupLoader.jsx'
 import '../styles/App.css'
+import { isAdminResidentView } from '../utils/adminResidentView.js'
 
 const MODAL_PATHS = new Set(['/login', '/register', '/admin/login', '/profile'])
 
@@ -38,7 +39,7 @@ function ResidentAccess({ children }) {
   const { user, status: residentStatus } = useAuth()
   if (user?.role === 'GUIDE') return <Navigate to="/guide" replace />
   if (residentStatus === 'loading') return <main className="auth-route-loading" role="status">Restoring your session…</main>
-  if (user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN') {
+  if ((user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN') && !isAdminResidentView()) {
     return <Navigate to={roleHome(user.role)} replace />
   }
   return children

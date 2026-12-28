@@ -8,6 +8,13 @@ import ExcelJS from 'exceljs'
 import { isAllowedOrigin } from '../src/utils/corsOrigin.js'
 import { nativeRefreshTokenSchema, updateProfileSchema } from '../src/validations/auth.js'
 import { publicTripListQuerySchema } from '../src/validations/trucks.js'
+import { requestListQuerySchema } from '../src/routes/requestRoutes.js'
+
+test('request list date filters accept real calendar dates only', () => {
+  assert.equal(requestListQuerySchema.safeParse({ date: '2026-12-28' }).success, true)
+  assert.equal(requestListQuerySchema.safeParse({ date: '2026-02-30' }).success, false)
+  assert.equal(requestListQuerySchema.safeParse({ date: '2026-2-3' }).success, false)
+})
 
 test('profile updates accept name and optional contact details but reject empty changes', () => {
   assert.deepEqual(updateProfileSchema.parse({ fullName: 'Resident Example', contactNumber: '' }), {
@@ -97,6 +104,30 @@ test('recyclables requests require a valid pickup address, fulfillment, and pref
   })
   assert.equal(result.success, true)
   assert.equal(result.data.estimatedWeightKg, 4.5)
+})
+
+test('recyclables requests accept multi-material drop-off without pickup-only fields', () => {
+  const result = recyclablesSchema.safeParse({
+    contactNumber: '09171234567',
+    materialType: 'Plastic',
+    materials: JSON.stringify([
+      { materialType: 'Plastic', otherMaterialType: '', volumeLiters: 12.5 },
+      { materialType: 'Other', otherMaterialType: 'Textile', volumeLiters: 3 },
+    ]),
+    fulfillment: 'Drop-off',
+    preferredDate: '2026-12-28',
+  })
+  assert.equal(result.success, true)
+  assert.equal(result.data.pickupAddress, undefined)
+  assert.equal(result.data.materials[1].otherMaterialType, 'Textile')
+
+  assert.equal(recyclablesSchema.safeParse({
+    contactNumber: '09171234567',
+    materialType: 'Plastic',
+    materials: [{ materialType: 'Plastic', volumeLiters: 12 }],
+    fulfillment: 'Pickup',
+    preferredDate: '2026-12-28',
+  }).success, false)
 })
 
 test('pickup measurement validation prevents component weights exceeding total kilograms', () => {

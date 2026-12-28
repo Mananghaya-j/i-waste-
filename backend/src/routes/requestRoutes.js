@@ -17,14 +17,20 @@ const definitions = {
 }
 
 const idSchema = z.object({ id: z.string().uuid() })
-const querySchema = paginationSchema.extend({ status: z.enum(['SUBMITTED', 'UNDER_REVIEW', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED']).optional() })
+export const requestListQuerySchema = paginationSchema.extend({
+  status: z.enum(['SUBMITTED', 'UNDER_REVIEW', 'SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'REJECTED']).optional(),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((value) => {
+    const parsed = new Date(`${value}T00:00:00.000Z`)
+    return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
+  }, 'Date must be a valid calendar date.').optional(),
+})
 
 export function createRequestRouter(path) {
   const [kind, bodySchema, fields] = definitions[path]
   const router = Router()
   router.post('/', optionalAuth, upload.fields(fields), validateFileSignatures, validate({ body: bodySchema }), (req, res) => controller.create(kind, req, res))
   router.get('/track/:referenceNo', validate({ params: referenceSchema }), (req, res) => controller.track(kind, req, res))
-  router.get('/', authenticate, authorize('RESIDENT', 'ADMIN', 'SUPER_ADMIN'), validate({ query: querySchema }), (req, res) => controller.list(kind, req, res))
+  router.get('/', authenticate, authorize('RESIDENT', 'ADMIN', 'SUPER_ADMIN'), validate({ query: requestListQuerySchema }), (req, res) => controller.list(kind, req, res))
   router.patch('/:id/status', authenticate, requireAdminOrSuperAdmin(), upload.fields([{ name: 'proofOfCompletion', maxCount: 5 }]), validateFileSignatures, validate({ params: idSchema, body: statusUpdateSchema }), (req, res) => controller.updateStatus(kind, req, res))
   return router
 }

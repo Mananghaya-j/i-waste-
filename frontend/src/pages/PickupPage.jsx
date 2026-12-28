@@ -80,7 +80,7 @@ export default function PickupPage() {
         <ServiceSuccess
           request={request}
           title="Pickup request submitted"
-          detail={`Your request is routed for ${request.truckDispatchGroup}. The demo service received your pickup details and photo proof.`}
+          detail={`Your request is routed for ${request.truckDispatchGroup}. Your pickup details and photo proof were submitted to i-WASTE.`}
           onReset={resetForm}
         />
       ) : (

@@ -629,9 +629,6 @@ export default function Home() {
     <div className="dashboard-app">
       <style>{HOME_STYLES}</style>
       <SiteNavbar>
-        <div className="header-tools">
-          <button type="button" className="notification-button" aria-label="Notifications"><Icon name="bell" size={20} /><i /></button>
-        </div>
       </SiteNavbar>
 
       <HomeHero />

@@ -327,7 +327,7 @@ const TRACKING_STYLES = `
 .t2-tile { padding: 1em 1.125em; border: 1px solid var(--t2-line); border-radius: 16px; background: var(--t2-card); color: var(--t2-ink); }
 .t2-tile span { display: block; font-size: 0.8125rem; color: var(--t2-muted); }
 .t2-tile strong { font-size: 1.875rem; }
-.t2-scroll { overflow-x: auto; }
+.t2-scroll { max-width: 100%; overflow-x: auto; }
 .t2-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
 .t2-table th, .t2-table td { padding: 0.625em 0.75em; text-align: left; border-bottom: 1px solid var(--t2-line); white-space: nowrap; }
 .t2-table th { font-size: 0.75rem; color: var(--t2-muted); font-weight: 600; }
@@ -351,6 +351,21 @@ const TRACKING_STYLES = `
 .t2-tab:focus-visible, .t2-chip:focus-visible, .t2-btn:focus-visible, .t2-link:focus-visible { outline: 3px solid #1f9d63; outline-offset: 2px; }
 @media (max-width: 1100px) { .t2-grid { grid-template-columns: 1fr; } .t2-tiles { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 640px) { .t2-form, .t2-details, .t2-meta, .t2-manual-position { grid-template-columns: 1fr; } .t2-tiles { grid-template-columns: 1fr; } .t2-live-map-window, .t2-live-map-window .route-map-shell, .t2-live-map-window .route-map { min-height: 360px; } .rv-toolbar .t2-btn { width: 100%; } .rv .t2-live-map-window, .rv .t2-live-map-window .route-map-shell, .rv .t2-live-map-window .route-map { min-height: 360px; } }
+@media (max-width: 1100px) {
+  .t2-scroll { overflow: visible; }
+  .t2-table, .t2-table tbody { display: block; width: 100%; }
+  .t2-table thead { display: none; }
+  .t2-table tbody { display: grid; gap: 10px; }
+  .t2-table tr { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr); overflow: hidden; border: 1px solid var(--t2-line); border-radius: 10px; background: var(--t2-card); }
+  .t2-table td { display: grid; min-width: 0; grid-template-columns: minmax(5.5rem, .8fr) minmax(0, 1.2fr); align-items: start; gap: 8px; white-space: normal; overflow-wrap: anywhere; }
+  .t2-table td[data-label]::before { color: var(--t2-muted); font-size: .75rem; font-weight: 700; line-height: 1.4; content: attr(data-label); }
+  .t2-table td[colspan] { display: block; }
+  .t2-table td[colspan]::before { content: none; }
+}
+@media (min-width: 1101px) {
+  .t2-table--history { table-layout: fixed; }
+  .t2-table--history th, .t2-table--history td { white-space: normal; overflow-wrap: anywhere; }
+}
 `
 
 /* --------------------------- small pieces --------------------------- */
@@ -923,7 +938,7 @@ function AdminPanel({ trucks, tickets, routes, guides, scanLog, workingId, curre
             <div className="t2-scroll">
               <table className="t2-table">
                 <thead><tr><th>Time</th><th>Truck</th><th>Event</th><th>Ticket</th></tr></thead>
-                <tbody>{scanLog.slice(0, 5).map((l, i) => <tr key={i}><td>{fmtTime(l.time)}</td><td>{l.truckId}</td><td>{l.event}</td><td>{l.ticket}</td></tr>)}</tbody>
+                <tbody>{scanLog.slice(0, 5).map((l, i) => <tr key={i}><td data-label="Time">{fmtTime(l.time)}</td><td data-label="Truck">{l.truckId}</td><td data-label="Event">{l.event}</td><td data-label="Ticket">{l.ticket}</td></tr>)}</tbody>
               </table>
             </div>
           )}
@@ -1130,10 +1145,10 @@ function FleetPanel({ trucks, tickets }) {
                 const currentStreet = state.current >= 0 ? streets[state.current]?.name : state.arrival === 'Completed' ? 'Route completed' : truck.currentStreet || '—'
                 return (
                   <tr key={truck.id}>
-                    <td>{truck.displayId}</td><td>{truck.plate}</td><td>{truck.admin}</td><td><Pill value={truck.status} /></td>
-                    <td>{ticket?.no ?? '—'}</td>
-                    <td>{currentStreet}</td>
-                    <td>{state.done} of {streets.length}</td>
+                    <td data-label="Truck">{truck.displayId}</td><td data-label="Plate">{truck.plate}</td><td data-label="Assigned admin">{truck.admin}</td><td data-label="Status"><Pill value={truck.status} /></td>
+                    <td data-label="Active ticket">{ticket?.no ?? '—'}</td>
+                    <td data-label="Current street">{currentStreet}</td>
+                    <td data-label="Progress">{state.done} of {streets.length}</td>
                   </tr>
                 )
               })}
@@ -1154,10 +1169,10 @@ function FleetPanel({ trucks, tickets }) {
           </div>
         </div>
         <div className="t2-scroll">
-          <table className="t2-table">
+          <table className="t2-table t2-table--history">
             <thead><tr>{REPORT_HEAD.map((h) => <th key={h}>{h}</th>)}</tr></thead>
             <tbody>
-              {rows.map((row) => <tr key={row[0]}>{row.map((cell, i) => <td key={i}>{i === 1 ? fmtDate(cell) : cell}</td>)}</tr>)}
+              {rows.map((row) => <tr key={row[0]}>{row.map((cell, i) => <td key={i} data-label={REPORT_HEAD[i]}>{i === 1 ? fmtDate(cell) : cell}</td>)}</tr>)}
               {rows.length === 0 && <tr><td colSpan={REPORT_HEAD.length}>No trip tickets in this range.</td></tr>}
             </tbody>
           </table>

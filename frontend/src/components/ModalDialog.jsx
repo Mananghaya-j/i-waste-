@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 
-export default function ModalDialog({ children, onClose, titleId, className = '' }) {
+export default function ModalDialog({ children, onClose, titleId, descriptionId, className = '' }) {
   const dialogRef = useRef(null)
   const closeHandler = useRef(onClose)
 
@@ -31,7 +31,7 @@ export default function ModalDialog({ children, onClose, titleId, className = ''
   }, [])
 
   return (
-    <dialog ref={dialogRef} className={`app-modal ${className}`} aria-labelledby={titleId}>
+    <dialog ref={dialogRef} className={`app-modal ${className}`} aria-labelledby={titleId} aria-describedby={descriptionId}>
       <button type="button" className="app-modal-close" onClick={onClose} aria-label="Close dialog">×</button>
       <div className="app-modal-content">{children}</div>
     </dialog>

@@ -8,47 +8,11 @@ import {
 import { authenticatedRequest, publicAssetUrl, publicMultipartRequest, publicRequest } from './authApi.js'
 
 const delay = (duration = 180) => new Promise((resolve) => setTimeout(resolve, duration))
-let nextDemoReference = 1
-const DEMO_REQUESTS_KEY = 'iwaste-demo-request-statuses'
-
-function readDemoRequests() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(DEMO_REQUESTS_KEY) || '[]')
-    return Array.isArray(saved) ? saved.filter((item) => typeof item?.referenceNo === 'string') : []
-  } catch {
-    return []
-  }
-}
-
-// Continue from the saved requests so a page reload never reuses a reference number.
-function makeReference(prefix) {
-  const highest = readDemoRequests().reduce((max, item) => Math.max(max, Number(item.referenceNo.split('-').pop()) || 0), 0)
-  const next = Math.max(nextDemoReference, highest + 1)
-  nextDemoReference = next + 1
-  return `IW-${prefix}-${String(next).padStart(6, '0')}`
-}
-
-function saveDemoRequestStatus(request) {
-  const createdAt = new Date().toISOString()
-  const record = {
-    referenceNo: request.reference,
-    status: request.status,
-    statusHistory: [{ toStatus: request.status, createdAt }],
-  }
-  try {
-    localStorage.setItem(DEMO_REQUESTS_KEY, JSON.stringify([record, ...readDemoRequests()].slice(0, 100)))
-  } catch {
-    // Requests still show their reference if browser storage is unavailable.
-  }
-  return request
-}
 
 export async function trackServiceRequest(reference) {
-  await delay(120)
-  const wanted = reference.trim().toLowerCase()
-  const request = readDemoRequests().find((item) => item.referenceNo.toLowerCase() === wanted)
-  if (request) return request
-  throw new Error('No preview request was found for that number. Track requests submitted on this device while backend mode is off.')
+  if (typeof reference !== 'string' || !reference.trim()) throw new Error('Enter a request reference to track.')
+  const response = await publicRequest(`/requests/track/${encodeURIComponent(reference.trim())}`)
+  return response.data
 }
 
 const directory = [
@@ -58,8 +22,16 @@ const directory = [
   { label: 'Module 5 · Sell recyclables', category: 'Service' },
 ]
 
-function describeFile(file) {
-  return file ? { name: file.name, contentType: file.type, sizeBytes: file.size } : null
+function appendRequestField(formData, name, value) {
+  if (value !== undefined && value !== null && value !== '') formData.append(name, String(value))
+}
+
+function submittedRequest(response) {
+  const record = response?.data
+  if (!record || typeof record.referenceNo !== 'string' || typeof record.status !== 'string') {
+    throw new Error('The server returned an invalid request confirmation.')
+  }
+  return { reference: record.referenceNo, status: record.status }
 }
 
 export async function getDashboardData() {
@@ -116,39 +88,77 @@ export async function searchDirectory({ query }) {
 export async function createPickupRequest(input) {
   const result = validateModule3PickupRequest(input)
   if (!result.valid) throw new Error(result.error)
-  await delay(240)
 
-  const { photo, ...fields } = result.value
-  const payload = { ...fields, photo: describeFile(photo) }
+  const { photo, requestCategory, specialWasteType, ...fields } = result.value
+  const body = new FormData()
+  appendRequestField(body, 'fullName', fields.fullName)
+  appendRequestField(body, 'contactNumber', fields.contactNumber)
+  appendRequestField(body, 'address', fields.address)
+  appendRequestField(body, 'category', { normal: 'NORMAL', special: 'SPECIAL', oil: 'COOKING_OIL' }[requestCategory])
+  if (requestCategory === 'special') {
+    appendRequestField(body, 'specialWasteType', specialWasteType[0])
+    const additionalTypes = specialWasteType.slice(1)
+    if (additionalTypes.length) {
+      appendRequestField(body, 'description', [
+        fields.description,
+        `Additional selected waste types: ${additionalTypes.join(', ')}`,
+      ].filter(Boolean).join('\n\n'))
+    }
+    appendRequestField(body, 'otherWaste', fields.otherWaste)
+  } else {
+    appendRequestField(body, 'description', fields.description)
+  }
+  appendRequestField(body, 'oilQuantityLiters', fields.oilQuantityLiters)
+  body.append('photo', photo)
+  const response = await publicMultipartRequest('/pickup-requests', body)
   const truckDispatchGroup = {
     normal: 'Normal Waste',
     special: 'Special Waste',
     oil: 'Cooking Oil Collection',
-  }[fields.requestCategory]
-  return saveDemoRequestStatus({ reference: makeReference('PU'), status: 'Submitted', truckDispatchGroup, ...payload })
+  }[requestCategory]
+  return { ...submittedRequest(response), truckDispatchGroup }
 }
 
 export async function createTreeMaintenanceRequest(input) {
   const result = validateTreeMaintenanceRequest(input)
   if (!result.valid) throw new Error(result.error)
-  await delay(240)
 
   const { photo, denrDocument, ...fields } = result.value
-  const payload = {
-    ...fields,
-    photo: describeFile(photo),
-    denrDocument: describeFile(denrDocument),
-  }
-  return saveDemoRequestStatus({ reference: makeReference('TR'), status: 'Submitted', ...payload })
+  const body = new FormData()
+  for (const [name, value] of Object.entries({
+    fullName: fields.fullName,
+    contactNumber: fields.contactNumber,
+    location: fields.location,
+    landClassification: fields.landClassification.toUpperCase(),
+    requestType: fields.requestType.toUpperCase(),
+    treeType: fields.treeType,
+    hazardDescription: fields.hazardDescription,
+    denrDocumentReference: fields.denrDocumentReference,
+    instructionsAccepted: String(fields.instructionsAccepted),
+  })) appendRequestField(body, name, value)
+  if (denrDocument) body.append('denrDocument', denrDocument)
+  body.append('photo', photo)
+  const response = await publicMultipartRequest('/tree-requests', body)
+  return submittedRequest(response)
 }
 
 export async function createWaterwayCleaningRequest(input) {
   const result = validateWaterwayCleaningRequest(input)
   if (!result.valid) throw new Error(result.error)
-  await delay(240)
 
-  const { photo, ...fields } = result.value
-  return saveDemoRequestStatus({ reference: makeReference('WW'), status: 'Submitted', ...fields, photo: describeFile(photo) })
+  const { photo, issueType, ...fields } = result.value
+  const body = new FormData()
+  appendRequestField(body, 'fullName', fields.fullName)
+  appendRequestField(body, 'contactNumber', fields.contactNumber)
+  appendRequestField(body, 'location', fields.location)
+  appendRequestField(body, 'issueType', issueType[0])
+  appendRequestField(body, 'description', [
+    fields.description,
+    issueType.length > 1 ? `Additional selected waterway services: ${issueType.slice(1).join(', ')}` : '',
+  ].filter(Boolean).join('\n\n'))
+  body.append('photo', photo)
+  const response = await publicMultipartRequest('/waterway-requests', body)
+  return submittedRequest(response)
 }
 
 export function estimateRecyclables({ materials }) {
@@ -163,16 +173,22 @@ export function estimateRecyclables({ materials }) {
 export async function createRecyclablesRequest(input) {
   const result = validateRecyclablesRequest(input)
   if (!result.valid) throw new Error(result.error)
-  await delay(240)
   const { photos, ...fields } = result.value
-  const estimate = estimateRecyclables(fields)
-  return saveDemoRequestStatus({
-    reference: makeReference('RC'),
-    status: 'Submitted',
-    ...fields,
-    photos: photos.map(describeFile),
-    estimate,
-  })
+  const body = new FormData()
+  appendRequestField(body, 'fullName', fields.fullName)
+  appendRequestField(body, 'contactNumber', fields.contactNumber)
+  appendRequestField(body, 'materialType', fields.materials[0].materialType)
+  appendRequestField(body, 'materials', JSON.stringify(fields.materials.map(({ materialType, otherMaterialType, volumeLiters }) => ({
+    materialType,
+    otherMaterialType,
+    volumeLiters,
+  }))))
+  appendRequestField(body, 'pickupAddress', fields.pickupAddress)
+  appendRequestField(body, 'fulfillment', fields.fulfillment)
+  appendRequestField(body, 'preferredDate', fields.preferredDate)
+  if (fields.fulfillment === 'Pickup') photos.forEach((photo) => body.append('photos', photo))
+  const response = await publicMultipartRequest('/recyclables-requests', body)
+  return { ...submittedRequest(response), materials: fields.materials }
 }
 
 export async function joinCommunityEvent({ eventId }) {

@@ -531,3 +531,312 @@
     padding-inline: 0.75em;
   }
 }
+
+@media (min-width: 821px) and (max-width: 900px) {
+  .admin-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-mobile-menu-toggle {
+    display: flex;
+    min-width: 0;
+    min-height: 44px;
+    align-items: center;
+    gap: 0.625em;
+    width: 100%;
+    margin-bottom: 0.5em;
+    padding: 0.625em 0.875em;
+    border: 1px solid #dfe9e1;
+    border-radius: 9px;
+    color: #173d2b;
+    background: #fff;
+    font: inherit;
+    font-size: 0.875rem;
+    text-align: left;
+  }
+
+  .admin-mobile-menu-toggle svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+  }
+
+  .admin-mobile-menu-toggle strong {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    font-size: 0.8125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .admin-mobile-menu-chevron {
+    color: #668170;
+    font-size: 1.125rem;
+  }
+
+  .admin-sidebar {
+    position: static;
+    display: none;
+    height: auto;
+    max-height: 65dvh;
+    gap: 8px;
+    overflow-y: auto;
+    padding: 12px;
+    border: 1px solid #dfe9e1;
+    border-radius: 12px;
+    color: #355443;
+    background: #f8fbf9;
+    box-shadow: 0 8px 24px rgba(11, 48, 28, .08);
+  }
+
+  .admin-sidebar::before {
+    display: none;
+  }
+
+  .admin-sidebar.is-open {
+    display: flex;
+    margin-bottom: 12px;
+  }
+
+  .admin-nav-group {
+    display: grid;
+    gap: 4px;
+  }
+
+  .admin-nav-heading {
+    display: block;
+    padding: 5px 10px 2px;
+    color: #718574;
+    font-size: 0.625rem;
+    letter-spacing: .09em;
+  }
+
+  .admin-sidebar button,
+  .admin-sidebar a {
+    min-height: 44px;
+    border: 1px solid transparent;
+    color: #355443;
+  }
+
+  .admin-sidebar button:hover,
+  .admin-sidebar button.is-active,
+  .admin-sidebar a:hover {
+    border-color: #d6e2d9;
+    color: #0f6b3e;
+    background: #e8f3eb;
+  }
+
+  .admin-sidebar button:disabled {
+    color: #8a9a8f;
+  }
+
+  .admin-sidebar button:focus-visible,
+  .admin-sidebar a:focus-visible {
+    outline: 3px solid #1f9d63;
+    outline-offset: 1px;
+  }
+}
+
+@media (max-width: 900px) {
+  .admin-portal .admin-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-portal .admin-content,
+  .admin-portal .admin-stack,
+  .admin-portal .admin-dashboard-grid,
+  .admin-portal .admin-dashboard-panel,
+  .admin-portal .admin-report-layout,
+  .admin-portal .admin-report-layout > *,
+  .admin-portal .admin-data-table {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .admin-portal .admin-report-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .admin-portal .admin-report-export {
+    position: static;
+  }
+}
+
+.admin-data-table {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.admin-data-table__mobile-sort {
+  display: none;
+}
+
+.admin-data-table__mobile-cell {
+  display: contents;
+}
+
+.admin-data-table__mobile-label {
+  display: none;
+}
+
+.admin-data-table__mobile-value {
+  display: contents;
+}
+
+@media (max-width: 1100px) {
+  .admin-portal .admin-content > *,
+  .admin-portal .admin-stack > *,
+  .admin-portal .admin-report-layout,
+  .admin-portal .admin-report-layout > *,
+  .admin-portal .admin-volume-filters,
+  .admin-portal .admin-report-metrics {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 1100px) {
+  .admin-data-table__mobile-sort {
+    display: flex;
+    align-items: flex-end;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .admin-data-table__mobile-sort label {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    gap: 5px;
+    color: #355443;
+    font-size: 0.6875rem;
+    font-weight: 700;
+  }
+
+  .admin-data-table__mobile-sort select {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0.5em 0.625em;
+    border: 1px solid #d6e2d9;
+    border-radius: 8px;
+    color: #183e2a;
+    background: #fff;
+    font: inherit;
+    font-size: 0.75rem;
+  }
+
+  .admin-data-table__mobile-sort > button {
+    min-height: 44px;
+    padding-inline: 0.75em;
+    font-size: 0.6875rem;
+    white-space: nowrap;
+  }
+
+  .admin-data-table .rdt_TableWrapper {
+    width: 100%;
+    min-width: 0;
+    overflow: visible !important;
+  }
+
+  .admin-data-table .rdt_Table,
+  .admin-data-table .rdt_TableBody {
+    width: 100%;
+    min-width: 0;
+    overflow: visible;
+  }
+
+  .admin-data-table .rdt_TableHead {
+    display: none;
+  }
+
+  .admin-data-table .rdt_TableRow {
+    display: grid !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+    margin-bottom: 10px;
+    overflow: hidden;
+    border: 1px solid #e1ebe3;
+    border-radius: 10px;
+    background: #fff;
+  }
+
+  .admin-data-table .rdt_TableCell {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    max-width: 100% !important;
+    flex: none !important;
+    padding: 0.625em 0.75em !important;
+    overflow-wrap: anywhere;
+  }
+
+  .admin-data-table .rdt_TableCell:not(:last-child) {
+    border-bottom: 1px solid #e7efe9;
+  }
+
+  .admin-data-table__mobile-cell {
+    display: grid;
+    width: 100%;
+    min-width: 0;
+    grid-template-columns: minmax(5.5rem, 0.8fr) minmax(0, 1.2fr);
+    align-items: start;
+    gap: 8px;
+  }
+
+  .admin-data-table__mobile-label {
+    display: block;
+    color: #64796b;
+    font-size: 0.75rem;
+    font-weight: 700;
+    line-height: 1.4;
+  }
+
+  .admin-data-table__mobile-value {
+    display: block;
+    min-width: 0;
+    color: #294c3a;
+    font-size: 0.75rem;
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+  }
+
+  .admin-data-table__mobile-value .admin-actions {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .admin-data-table__mobile-value .admin-button {
+    min-height: 44px;
+  }
+
+  .admin-data-table .rdt_noData {
+    width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .admin-data-table .rdt_ExpanderRow {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+
+  .admin-data-table .rdt_Pagination {
+    min-height: 56px;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 4px;
+    padding: 0.5em;
+  }
+}
