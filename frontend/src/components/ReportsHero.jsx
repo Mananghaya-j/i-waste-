@@ -15,7 +15,7 @@ export default function ReportsHero() {
       <div className="rh-inner">
         <div className="rh-copy">
           <h1 id="reports-hero-title">See a problem? Submit a complaint.</h1>
-          <p>Tell us about illegal dumping or a missed collection. Sign in to follow up or continue anonymously as a guest.</p>
+          <p>Report water pollution, drainage, septic tank, wastewater, illegal dumping, or missed collection. Sign in to submit and track your complaint.</p>
         </div>
       </div>
       <svg className="rh-art" viewBox="0 0 1200 360" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">

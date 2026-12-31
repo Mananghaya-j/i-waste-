@@ -1,6 +1,7 @@
 const TYPES = [
   { id: 'ILLEGAL_DUMPING', title: 'Illegal dumping', text: 'Waste left where it should not be.', icon: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5' },
   { id: 'MISSED_COLLECTION', title: 'Missed collection', text: 'The truck skipped your street.', icon: 'M2 6h12v11H2zM14 10h4l4 4v3h-8M6 20a2 2 0 100-4 2 2 0 000 4zM18 20a2 2 0 100-4 2 2 0 000 4z' },
+  { id: 'OTHER', title: 'Other complaint', text: 'Water, drainage, septic, wastewater, or another concern.', icon: 'M12 3a9 9 0 100 18 9 9 0 000-18ZM12 8v5m0 3h.01' },
 ]
 
 const STEPS = ['Choose a report type', 'Add the details', 'Save your reference number and track']

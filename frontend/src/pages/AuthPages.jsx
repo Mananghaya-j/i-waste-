@@ -351,12 +351,15 @@ export function RegisterPage({ modal = false }) {
 
     setSubmitting(true)
     try {
-      const details = { fullName: fullName.trim(), email: email.trim(), password }
-      if (contactNumber.trim()) details.contactNumber = contactNumber.trim()
+      const details = { fullName: fullName.trim(), contactNumber: contactNumber.trim(), email: email.trim(), password }
       const result = await register(details)
-      setNotice(result.verificationRequired
-        ? 'Your account was created. Email verification is required before sign in; email delivery is not currently configured.'
-        : 'Your account was created. You can sign in now.')
+      if (result.session) {
+        navigate(roleHome(result.session.user.role) === '/' ? getReturnPath(location) : roleHome(result.session.user.role), { replace: true })
+      } else {
+        setNotice(result.verificationRequired
+          ? 'Your account was created. Complete email verification before signing in.'
+          : 'Your account was created and is waiting for approval.')
+      }
     } catch (registerError) {
       setError(registerError instanceof Error ? registerError.message : 'Unable to create your account.')
     } finally {
@@ -394,20 +397,7 @@ export function RegisterPage({ modal = false }) {
         </div>
         <div className="auth-row">
           <div className="auth-field">
-            <label htmlFor="register-email">Email address</label>
-            <input
-              id="register-email"
-              type="email"
-              name="email"
-              autoComplete="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              required
-              maxLength={254}
-            />
-          </div>
-          <div className="auth-field">
-            <label htmlFor="register-contact">Contact number <span>(optional)</span></label>
+            <label htmlFor="register-contact">Contact number</label>
             <input
               id="register-contact"
               type="tel"
@@ -415,8 +405,14 @@ export function RegisterPage({ modal = false }) {
               autoComplete="tel"
               value={contactNumber}
               onChange={(event) => setContactNumber(event.target.value)}
+              required
+              minLength={7}
               maxLength={24}
             />
+          </div>
+          <div className="auth-field">
+            <label htmlFor="register-email">Email address</label>
+            <input id="register-email" type="email" name="email" autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} required maxLength={254} />
           </div>
         </div>
         <div className="auth-row">

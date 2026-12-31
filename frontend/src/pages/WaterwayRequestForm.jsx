@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useAuth } from '../hooks/useAuth.js'
 import { createWaterwayCleaningRequest } from '../services/api.js'
 import ServicePageLayout, { FileUpload, ServiceSuccess } from '../layouts/ServicePageLayout.jsx'
 
@@ -14,10 +15,13 @@ const EMPTY_FORM = {
 const WATERWAY_SERVICES = ['Canal or waterway cleaning', 'Drainage cleaning', 'Water waste or clogging']
 
 export default function WaterwayRequestForm() {
+  const { user } = useAuth()
   const [form, setForm] = useState(EMPTY_FORM)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [request, setRequest] = useState(null)
+
+  useEffect(() => { if (user) setForm((current) => ({ ...current, fullName: user.fullName || current.fullName, contactNumber: user.contactNumber || current.contactNumber })) }, [user])
 
   function updateField(event) {
     const { name, value } = event.target

@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useAuth } from '../hooks/useAuth.js'
 import { createTreeMaintenanceRequest } from '../services/api.js'
 import ServicePageLayout, { FileUpload, ServiceSuccess } from '../layouts/ServicePageLayout.jsx'
 
@@ -17,10 +18,13 @@ const EMPTY_FORM = {
 }
 
 export default function TreeRequestForm() {
+  const { user } = useAuth()
   const [form, setForm] = useState(EMPTY_FORM)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [request, setRequest] = useState(null)
+
+  useEffect(() => { if (user) setForm((current) => ({ ...current, fullName: user.fullName || current.fullName, contactNumber: user.contactNumber || current.contactNumber })) }, [user])
 
   function updateField(event) {
     const { name, value, type, checked } = event.target

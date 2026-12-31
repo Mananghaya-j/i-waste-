@@ -1,5 +1,6 @@
-import { useState } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Navigate, useLocation } from 'react-router-dom'
+import { useAuth } from '../hooks/useAuth.js'
 import ServicePageLayout, { FileUpload, ServiceSuccess } from '../layouts/ServicePageLayout.jsx'
 import ReportTypePicker from '../components/ReportTypePicker.jsx'
 import ReportsHero from '../components/ReportsHero.jsx'
@@ -13,6 +14,8 @@ const EMPTY_FORM = {
   type: '',
   location: '',
   description: '',
+  complaintCategory: '',
+  reportedParty: '',
   photo: null,
 }
 
@@ -26,6 +29,7 @@ const REPORTS_STYLES = `
 `
 
 export default function EnvironmentalReportsPage() {
+  const { user, status } = useAuth()
   const location = useLocation()
   const [form, setForm] = useState(() => ({
     ...EMPTY_FORM,
@@ -34,6 +38,14 @@ export default function EnvironmentalReportsPage() {
   const [request, setRequest] = useState(null)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  useEffect(() => {
+    if (!user) return
+    setForm((current) => ({ ...current, fullName: user.fullName || current.fullName, contactNumber: user.contactNumber || current.contactNumber, email: user.email || current.email, anonymous: false }))
+  }, [user])
+
+  if (status === 'loading') return <main className="service-main" role="status">Checking your account…</main>
+  if (!user) return <Navigate to="/login" replace state={{ from: { pathname: '/reports' } }} />
 
   function updateField(event) {
     const { name, value, checked, type } = event.target
@@ -44,10 +56,11 @@ export default function EnvironmentalReportsPage() {
   async function submit(event) {
     event.preventDefault()
     setError('')
-    if (!form.anonymous && !form.contactNumber.trim() && !form.email.trim()) {
-      setError('Provide a phone number or email, or choose anonymous submission.')
+    if (!form.complaintCategory) {
+      setError('Choose a complaint category.')
       return
     }
+    if (!form.reportedParty.trim()) { setError('Identify the person, establishment, or location being reported.'); return }
     if (!form.photo) {
       setError('Add photo evidence before submitting this report.')
       return
@@ -55,7 +68,7 @@ export default function EnvironmentalReportsPage() {
 
     setSubmitting(true)
     try {
-      setRequest(await createEnvironmentalReport(form))
+      setRequest(await createEnvironmentalReport({ ...form, description: `Category: ${form.complaintCategory}\nReported: ${form.reportedParty}\n\n${form.description}` }))
     } catch (submitError) {
       setError(submitError instanceof Error ? submitError.message : 'Environmental report could not be submitted.')
     } finally {
@@ -64,7 +77,7 @@ export default function EnvironmentalReportsPage() {
   }
 
   function reset() {
-    setForm({ ...EMPTY_FORM, anonymous: Boolean(location.state?.anonymousReport) })
+    setForm({ ...EMPTY_FORM, fullName: user?.fullName || '', contactNumber: user?.contactNumber || '', email: user?.email || '', anonymous: false })
     setRequest(null)
     setError('')
   }
@@ -97,7 +110,7 @@ export default function EnvironmentalReportsPage() {
               </label>
               <label className="service-field service-field--full">
                 <span>Description <i>Required</i></span>
-                <textarea name="description" rows={4} maxLength={1500} value={form.description} onChange={updateField} required placeholder={form.type === 'MISSED_COLLECTION' ? 'Describe when collection was expected and what was missed.' : 'Describe the illegal dumping and when you noticed it.'} />
+              <textarea name="description" rows={4} maxLength={1100} value={form.description} onChange={updateField} required placeholder={form.type === 'MISSED_COLLECTION' ? 'Describe when collection was expected and what was missed.' : 'Describe the concern and when you noticed it.'} />
               </label>
             </div>
           </section>
@@ -106,23 +119,30 @@ export default function EnvironmentalReportsPage() {
             <div className="service-section-heading">
               <span>02</span><div><h3 id="environmental-contact-title">Contact information</h3><p>Contact details are optional if you submit anonymously.</p></div>
             </div>
-            <label className="service-acknowledgement">
-              <input type="checkbox" name="anonymous" checked={form.anonymous} onChange={updateField} />
-              <span>Submit anonymously</span>
+            <label className="service-field service-field--full">
+              <span>Complaint category <i>Required</i></span>
+              <select name="complaintCategory" value={form.complaintCategory} onChange={updateField} required>
+                <option value="">Choose a category</option>
+                <option>Water pollution</option><option>Drainage</option><option>Septic tank</option><option>Wastewater</option><option>Other</option>
+              </select>
             </label>
-            {!form.anonymous && (
+            <label className="service-field service-field--full">
+              <span>Person, establishment, or location being reported <i>Required</i></span>
+              <input name="reportedParty" value={form.reportedParty} onChange={updateField} maxLength={300} required />
+            </label>
+            {(
               <div className="service-fields-grid">
                 <label className="service-field">
-                  <span>Name <small>Optional</small></span>
-                  <input name="fullName" autoComplete="name" maxLength={120} value={form.fullName} onChange={updateField} />
+                  <span>Name</span>
+                  <input name="fullName" autoComplete="name" maxLength={120} value={form.fullName} readOnly />
                 </label>
                 <label className="service-field">
-                  <span>Contact number <small>Phone or email required</small></span>
-                  <input name="contactNumber" type="tel" autoComplete="tel" maxLength={24} value={form.contactNumber} onChange={updateField} />
+                  <span>Contact number</span>
+                  <input name="contactNumber" type="tel" autoComplete="tel" maxLength={24} value={form.contactNumber} readOnly />
                 </label>
                 <label className="service-field">
-                  <span>Email <small>Phone or email required</small></span>
-                  <input name="email" type="email" autoComplete="email" maxLength={254} value={form.email} onChange={updateField} />
+                  <span>Email</span>
+                  <input name="email" type="email" autoComplete="email" maxLength={254} value={form.email} readOnly />
                 </label>
               </div>
             )}

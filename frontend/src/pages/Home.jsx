@@ -545,13 +545,11 @@ export default function Home() {
     }
 
     refreshLiveTracking()
-    const timer = window.setInterval(refreshLiveTracking, 60000)
     const controller = new AbortController()
     watchTrackingUpdates(refreshLiveTracking, { signal: controller.signal })
     document.addEventListener('visibilitychange', refreshWhenVisible)
     return () => {
       active = false
-      window.clearInterval(timer)
       controller.abort()
       document.removeEventListener('visibilitychange', refreshWhenVisible)
     }

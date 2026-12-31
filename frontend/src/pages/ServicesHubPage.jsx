@@ -252,21 +252,11 @@ export default function ServicesHubPage() {
         </ol>
       </section>
 
-      <section className="sv-track" aria-labelledby="sv-track-title">
-        <div className="sv-track-copy">
-          <span className="sv-track-icon" aria-hidden="true"><ServiceIcon name="form" size={24} /></span>
-          <div><p>ALREADY SUBMITTED?</p><h2 id="sv-track-title">Track your request</h2><span>Enter your reference number to check its status.</span></div>
-        </div>
-        <form className="sv-track-form" onSubmit={openTracking}>
-          <label className="sr-only" htmlFor="service-tracking-reference">Request reference number</label>
-          <input id="service-tracking-reference" value={reference} onChange={(event) => setReference(event.target.value)} placeholder="e.g. IW-PU-000001" minLength={8} maxLength={32} autoComplete="off" required />
-          <button type="submit">Check status <ServiceIcon name="arrow" size={16} /></button>
-        </form>
-      </section>
+
 
       <section id="sv-services" className="sv-request-list" aria-labelledby="sv-services-title">
         <div className="sv-request-heading">
-          <div><h2 id="sv-services-title">What do you need help with?</h2></div>
+          <div><h2 id="sv-services-title">Choose a Service</h2></div>
           <span>Choose a service to get started</span>
         </div>
         <div className="sv-hub-grid">
@@ -302,6 +292,17 @@ export default function ServicesHubPage() {
             </Link>
           ))}
         </div>
+      </section>
+            <section className="sv-track" aria-labelledby="sv-track-title">
+        <div className="sv-track-copy">
+          <span className="sv-track-icon" aria-hidden="true"><ServiceIcon name="form" size={24} /></span>
+          <div><p>ALREADY SUBMITTED?</p><h2 id="sv-track-title">Track your request</h2><span>Enter your reference number to check its status.</span></div>
+        </div>
+        <form className="sv-track-form" onSubmit={openTracking}>
+          <label className="sr-only" htmlFor="service-tracking-reference">Request reference number</label>
+          <input id="service-tracking-reference" value={reference} onChange={(event) => setReference(event.target.value)} placeholder="e.g. IW-PU-000001" minLength={8} maxLength={32} autoComplete="off" required />
+          <button type="submit">Check status <ServiceIcon name="arrow" size={16} /></button>
+        </form>
       </section>
     </ServicePageLayout>
   )

@@ -1,5 +1,6 @@
-import { Link, NavLink } from 'react-router-dom'
+import { Link, NavLink, Navigate, useLocation } from 'react-router-dom'
 import SiteNavbar from '../components/SiteNavbar.jsx'
+import { useAuth } from '../hooks/useAuth.js'
 
 const SERVICE_MODULES = [
   { label: 'Waste & oil pickup', to: '/pickup' },
@@ -10,6 +11,9 @@ const SERVICE_MODULES = [
 const REQUEST_STATUSES = ['Submitted', 'Under Review', 'Scheduled', 'In Progress', 'Completed']
 
 export default function ServicePageLayout({ module, title, description, children, hub = false, showBack = false, showModuleTabs = true }) {
+  const { user, status } = useAuth()
+  const location = useLocation()
+  if (showBack && status === 'anonymous' && !user) return <Navigate to="/login" replace state={{ from: location }} />
   return (
     <div className="service-app">
       <SiteNavbar />

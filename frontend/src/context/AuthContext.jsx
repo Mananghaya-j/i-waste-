@@ -37,8 +37,12 @@ export function AuthProvider({ children }) {
   }, [applySession])
 
   const register = useCallback(async (details) => {
-    return registerRequest(details)
-  }, [])
+    const result = await registerRequest(details)
+    if (result?.verificationRequired || result?.approvalRequired) return result
+    const session = await loginRequest({ email: details.email, password: details.password })
+    applySession(session)
+    return { ...result, session }
+  }, [applySession])
 
   const logout = useCallback(async () => {
     try {

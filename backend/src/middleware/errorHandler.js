@@ -22,7 +22,10 @@ export function errorHandler(error, req, res, next) {
     if (error.code === 'P2002') {
       status = 409
       code = 'CONFLICT'
-      message = 'A record with the supplied unique value already exists.'
+      const target = Array.isArray(error.meta?.target) ? error.meta.target : []
+      message = target.includes('email') || (typeof error.meta?.target === 'string' && error.meta.target.toLowerCase().includes('email'))
+        ? 'An account with this email address already exists. Sign in or use another email.'
+        : 'A record with the supplied unique value already exists.'
     } else if (error.code === 'P2025') {
       status = 404
       code = 'NOT_FOUND'

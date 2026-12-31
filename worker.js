@@ -8,6 +8,11 @@ const ALLOWED_ORIGINS = new Set([
   'http://localhost:5173',
   'http://localhost',
 ])
+const NATIVE_ORIGINS = new Set([
+  'capacitor://localhost',
+  'https://localhost',
+  'http://localhost',
+])
 
 function corsHeaders(origin) {
   if (!origin || !ALLOWED_ORIGINS.has(origin)) return null
@@ -105,9 +110,11 @@ export default {
     const headers = new Headers(request.headers)
     headers.set('X-Forwarded-Host', requestUrl.host)
     headers.set('X-Forwarded-Proto', 'https')
-    // The Worker enforces the external origin allowlist. Present accepted
-    // requests as the trusted site origin for the backend CSRF check.
-    headers.set('Origin', 'https://i-waste.org')
+    // Keep native origins intact so the backend can apply its native-origin
+    // policy. Normalize browser and originless calls to the canonical site.
+    if (!origin || !NATIVE_ORIGINS.has(origin)) {
+      headers.set('Origin', 'https://i-waste.org')
+    }
 
     // Preserve HTTP method, body, and authentication headers
     const backendRequest = new Request(backendUrl, request)

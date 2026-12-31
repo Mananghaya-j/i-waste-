@@ -1241,15 +1241,15 @@ export default function TrackingPage() {
   }, [refresh])
 
   useEffect(() => {
-    const timer = window.setInterval(() => {
+    const timer = isAdmin ? window.setInterval(() => {
       if (document.visibilityState === 'visible') refresh()
-    }, isAdmin ? 30000 : 60000)
+    }, 30000) : null
     const refreshWhenVisible = () => {
       if (document.visibilityState === 'visible') refresh()
     }
     document.addEventListener('visibilitychange', refreshWhenVisible)
     return () => {
-      window.clearInterval(timer)
+      if (timer !== null) window.clearInterval(timer)
       document.removeEventListener('visibilitychange', refreshWhenVisible)
     }
   }, [isAdmin, refresh])
@@ -1280,13 +1280,11 @@ export default function TrackingPage() {
       if (document.visibilityState === 'visible') refreshLiveTrips()
     }
 
-    const timer = window.setInterval(refreshLiveTrips, 60000)
     const controller = new AbortController()
     watchTrackingUpdates(refreshLiveTrips, { signal: controller.signal })
     document.addEventListener('visibilitychange', refreshWhenVisible)
     return () => {
       active = false
-      window.clearInterval(timer)
       controller.abort()
       document.removeEventListener('visibilitychange', refreshWhenVisible)
     }

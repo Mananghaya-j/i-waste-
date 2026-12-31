@@ -88,13 +88,14 @@ export default function GuideTrackingPage() {
   useEffect(() => {
     void Promise.resolve().then(refreshTrip)
     const controller = new AbortController()
-    const intervalId = window.setInterval(() => {
+    const refreshWhenVisible = () => {
       if (document.visibilityState === 'visible') void refreshTrip()
-    }, 20000)
+    }
     watchTrackingUpdates(() => refreshTrip(), { signal: controller.signal })
+    document.addEventListener('visibilitychange', refreshWhenVisible)
     return () => {
       controller.abort()
-      window.clearInterval(intervalId)
+      document.removeEventListener('visibilitychange', refreshWhenVisible)
       const id = watchId.current
       watchId.current = null
       if (id) void clearLocationWatcher(id).catch((error) => {

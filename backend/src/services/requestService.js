@@ -54,6 +54,17 @@ export async function createRequest(kind, input, req, files = []) {
         referenceNo: createReference(config.prefix),
         requesterId: req.user?.id || null,
       }
+      if (req.user?.id) {
+        const requester = await tx.user.findUnique({
+          where: { id: req.user.id },
+          select: { fullName: true, contactNumber: true, email: true },
+        })
+        if (requester) {
+          data.fullName = requester.fullName
+          data.contactNumber = requester.contactNumber || input.contactNumber
+          if (kind === 'environmental') data.email = requester.email
+        }
+      }
       if (kind === 'pickup') {
         if (input.category !== 'SPECIAL') {
           data.specialWasteType = null
@@ -63,10 +74,11 @@ export async function createRequest(kind, input, req, files = []) {
         if (!data.email) data.email = null
       }
       if (kind === 'environmental') {
-        data.fullName = input.anonymous ? null : data.fullName || null
-        data.contactNumber = input.anonymous ? null : data.contactNumber || null
-        data.email = input.anonymous ? null : data.email || null
-        if (input.anonymous) data.requesterId = null
+        if (req.user?.id) data.anonymous = false
+        data.fullName = data.anonymous ? null : data.fullName || null
+        data.contactNumber = data.anonymous ? null : data.contactNumber || null
+        data.email = data.anonymous ? null : data.email || null
+        if (data.anonymous) data.requesterId = null
       }
 
       const record = await tx[config.model].create({

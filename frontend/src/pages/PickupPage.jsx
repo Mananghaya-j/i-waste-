@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { useAuth } from '../hooks/useAuth.js'
 import { createPickupRequest } from '../services/api.js'
 import ServicePageLayout, { FileUpload, ServiceSuccess } from '../layouts/ServicePageLayout.jsx'
 
@@ -31,10 +32,16 @@ const SPECIAL_WASTE_TYPES = [
 ]
 
 export default function PickupPage() {
+  const { user } = useAuth()
   const [form, setForm] = useState(EMPTY_FORM)
   const [error, setError] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [request, setRequest] = useState(null)
+
+  useEffect(() => {
+    if (!user) return
+    setForm((current) => ({ ...current, fullName: user.fullName || current.fullName, contactNumber: user.contactNumber || current.contactNumber }))
+  }, [user])
 
   function updateField(event) {
     const { name, value } = event.target
@@ -85,31 +92,10 @@ export default function PickupPage() {
         />
       ) : (
         <form className="service-form-card service-form" onSubmit={handleSubmit} noValidate>
-          <section className="service-form-section" aria-labelledby="pickup-requester-title">
-            <div className="service-section-heading">
-              <span>01</span>
-              <div><h3 id="pickup-requester-title">Your details</h3></div>
-            </div>
-            <div className="service-fields-grid">
-              <label className="service-field">
-                <span>Name <small>Optional</small></span>
-                <input name="fullName" autoComplete="name" maxLength={60} placeholder="Enter your name (optional)" value={form.fullName} onChange={updateField} />
-              </label>
-              <label className="service-field">
-                <span>Contact number <i aria-hidden="true">*</i></span>
-                <input name="contactNumber" type="tel" autoComplete="tel" maxLength={20} placeholder="+63 9XX XXX XXXX" value={form.contactNumber} onChange={updateField} required />
-              </label>
-              <label className="service-field service-field--full">
-                <span>Exact pickup address, street, and barangay <i aria-hidden="true">*</i></span>
-                <textarea name="address" autoComplete="street-address" rows={2} maxLength={160} placeholder="House / unit, street, barangay" value={form.address} onChange={updateField} required />
-              </label>
-            </div>
-          </section>
-
           <section className="service-form-section" aria-labelledby="pickup-category-title">
             <div className="service-section-heading">
-              <span>02</span>
-              <div><h3 id="pickup-category-title">What do you need collected?</h3></div>
+              <span>01</span>
+              <div><h3 id="pickup-category-title">Choose a Service</h3></div>
             </div>
             <div className="service-choice-grid service-choice-grid--three">
               {WASTE_CATEGORIES.map((category) => (
@@ -176,6 +162,15 @@ export default function PickupPage() {
                 <small>Pour used oil into a closed, leak-proof container before collection.</small>
               </label>
             )}
+          </section>
+
+          <section className="service-form-section" aria-labelledby="pickup-requester-title">
+            <div className="service-section-heading"><span>02</span><div><h3 id="pickup-requester-title">Personal Information</h3></div></div>
+            <div className="service-fields-grid">
+              <label className="service-field"><span>Name</span><input name="fullName" autoComplete="name" maxLength={120} value={form.fullName} onChange={updateField} required /></label>
+              <label className="service-field"><span>Contact number <i aria-hidden="true">*</i></span><input name="contactNumber" type="tel" autoComplete="tel" maxLength={24} value={form.contactNumber} onChange={updateField} required /></label>
+              <label className="service-field service-field--full"><span>Exact pickup address, street, and barangay <i aria-hidden="true">*</i></span><textarea name="address" autoComplete="street-address" rows={2} maxLength={160} placeholder="House / unit, street, barangay" value={form.address} onChange={updateField} required /></label>
+            </div>
           </section>
 
           <section className="service-form-section" aria-labelledby="pickup-proof-title">

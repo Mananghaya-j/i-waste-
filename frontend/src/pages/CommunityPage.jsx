@@ -188,6 +188,7 @@ function CommunityPage() {
                         <div className="community-post-body">
                           <h3>{item.title}</h3>
                           <p>{item.body}</p>
+                          {item.category === 'RA_9003' && <a href="https://www.officialgazette.gov.ph/2001/01/26/republic-act-no-9003-s-2001/" target="_blank" rel="noreferrer">Read Republic Act No. 9003 on the Official Gazette</a>}
                         </div>
                       </article>
                     ))}

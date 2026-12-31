@@ -171,19 +171,9 @@ export default function SiteNavbar({ children }) {
             <p className="service-overline">COMPLAINTS</p>
             <h2 id="complaint-access-title">How would you like to continue?</h2>
             <p id="complaint-access-description">
-              Sign in to submit a complaint, or continue as a guest and send it anonymously.
+              Sign in or create an account before submitting a complaint. You can track your report from your account.
             </p>
             <div className="service-warning-actions">
-              <button
-                type="button"
-                className="service-secondary-button"
-                onClick={() => {
-                  setComplaintPromptOpen(false)
-                  navigate('/reports', { state: { anonymousReport: true } })
-                }}
-              >
-                Continue as guest
-              </button>
               <button
                 type="button"
                 className="service-submit-button"
