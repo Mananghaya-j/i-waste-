@@ -124,11 +124,24 @@ function App() {
 }
 
 function AppContent() {
-  const { user, status } = useAuth()
+  const { user, status, apiStatus } = useAuth()
   const location = useLocation()
   const adminRoute = location.pathname.startsWith('/admin') || location.pathname.startsWith('/super-admin')
   const guideRoute = location.pathname.startsWith('/guide')
   const modalRoute = MODAL_PATHS.has(location.pathname)
+  if (apiStatus === 'unavailable') {
+    return (
+      <main className="backend-maintenance" role="alert">
+        <section className="backend-maintenance__card">
+          <span className="backend-maintenance__brand">i-WASTE</span>
+          <p className="backend-maintenance__code">503 · SERVICE UNAVAILABLE</p>
+          <h1>We’ll be back soon</h1>
+          <p>i-WASTE is temporarily unavailable while we reconnect to our services. Please try again in a moment.</p>
+          <button type="button" onClick={() => window.location.reload()}>Try again</button>
+        </section>
+      </main>
+    )
+  }
   if (status === 'loading') return <AppStartupLoader message="Restoring your saved session…" />
   return (
     <>

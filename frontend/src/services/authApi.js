@@ -54,6 +54,24 @@ export function publicAssetUrl(path) {
   return `${API_BASE_URL}${path.startsWith('/') ? path : `/${path}`}`
 }
 
+export async function checkApiHealth() {
+  const controller = new AbortController()
+  const timeoutId = window.setTimeout(() => controller.abort(), 8000)
+  try {
+    const response = await fetch(`${API_BASE_URL}/health`, {
+      method: 'GET',
+      credentials: isNativeApp ? 'omit' : 'include',
+      cache: 'no-store',
+      signal: controller.signal,
+    })
+    if (!response.ok) throw new Error(`API health check failed with status ${response.status}.`)
+    const health = await response.json().catch(() => null)
+    if (health?.ok !== true) throw new Error('The API health check returned an invalid response.')
+  } finally {
+    window.clearTimeout(timeoutId)
+  }
+}
+
 async function request(
   path,
   { method = 'POST', body, authenticated = false, responseType = 'json' } = {},

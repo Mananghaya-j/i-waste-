@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AuthContext } from './authContext.js'
-import { loginRequest, logoutRequest, registerRequest, restoreSession } from '../services/authApi.js'
+import { checkApiHealth, loginRequest, logoutRequest, registerRequest, restoreSession } from '../services/authApi.js'
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
   const [status, setStatus] = useState('loading')
+  const [apiStatus, setApiStatus] = useState('checking')
   const [sessionError, setSessionError] = useState('')
 
   const applySession = useCallback((session) => {
@@ -15,17 +16,45 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     let active = true
-    restoreSession()
-      .then((session) => {
-        if (active) applySession(session)
-      })
-      .catch(() => {
+    let checking = false
+    let backendAvailable = false
+
+    async function checkBackend({ initial = false } = {}) {
+      if (checking) return
+      checking = true
+      try {
+        await checkApiHealth()
         if (!active) return
-        setStatus('anonymous')
-        setSessionError('We couldn’t connect right now. Please check your connection and try again.')
-      })
+        const recovered = !backendAvailable
+        backendAvailable = true
+        setApiStatus('available')
+        if (initial || recovered) {
+          try {
+            applySession(await restoreSession())
+          } catch {
+            if (!active) return
+            setStatus('anonymous')
+            setSessionError('We couldn’t restore your session. Please try again.')
+          }
+        }
+      } catch {
+        if (!active) return
+        backendAvailable = false
+        setApiStatus('unavailable')
+        if (initial) setStatus('anonymous')
+      } finally {
+        checking = false
+      }
+    }
+
+    void checkBackend({ initial: true })
+    const healthCheckInterval = window.setInterval(() => void checkBackend(), 30000)
+    const handleOnline = () => void checkBackend()
+    window.addEventListener('online', handleOnline)
     return () => {
       active = false
+      window.clearInterval(healthCheckInterval)
+      window.removeEventListener('online', handleOnline)
     }
   }, [applySession])
 
@@ -59,12 +88,13 @@ export function AuthProvider({ children }) {
   const value = useMemo(() => ({
     user,
     status,
+    apiStatus,
     sessionError,
     login,
     register,
     logout,
     updateUser,
-  }), [user, status, sessionError, login, register, logout, updateUser])
+  }), [user, status, apiStatus, sessionError, login, register, logout, updateUser])
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

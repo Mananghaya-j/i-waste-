@@ -5,6 +5,68 @@
   min-height: 100vh;
 }
 
+.backend-maintenance {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 24px;
+  color: #173d2b;
+  background: linear-gradient(135deg, #eaf8ee, #c8efda 58%, #edf8ef);
+}
+
+.backend-maintenance__card {
+  width: min(100%, 520px);
+  padding: clamp(28px, 6vw, 52px);
+  border: 1px solid rgba(15, 107, 62, .14);
+  border-radius: 24px;
+  background: #fff;
+  box-shadow: 0 24px 70px rgba(3, 50, 31, .14);
+  text-align: center;
+}
+
+.backend-maintenance__brand {
+  color: #0f6b3e;
+  font-size: 1.25rem;
+  font-weight: 800;
+  letter-spacing: .04em;
+}
+
+.backend-maintenance__code {
+  margin: 32px 0 10px;
+  color: #527a62;
+  font-size: .75rem;
+  font-weight: 700;
+  letter-spacing: .12em;
+}
+
+.backend-maintenance__card h1 {
+  margin: 0;
+  color: #123d28;
+  font-size: clamp(1.75rem, 5vw, 2.4rem);
+}
+
+.backend-maintenance__card > p:not(.backend-maintenance__code) {
+  margin: 14px 0 24px;
+  color: #53665a;
+  line-height: 1.65;
+}
+
+.backend-maintenance__card button {
+  min-height: 46px;
+  padding: 0 24px;
+  border: 0;
+  border-radius: 12px;
+  color: #fff;
+  background: #0f6b3e;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.backend-maintenance__card button:hover {
+  background: #0a5732;
+}
+
 .dashboard-app {
   --forest: #063b27;
   --forest-deep: #032c1d;
